@@ -21,6 +21,9 @@ const state = { email: '', since: 0, labels: [], cancels: [], outputs: [] };
 const pad = (n) => String(n).padStart(2, '0');
 const fmtDate = (ms) => { const d = new Date(ms); return `${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// "Hoy o mañana" según el calendario, no por horas.
+const endOfTomorrow = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2).getTime(); };
+const expiresSoon = (l) => !!l.deadline && l.deadline < endOfTomorrow();
 const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const wordRe = (w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'iu');
 
@@ -122,6 +125,8 @@ async function login() {
     const last = store.get('last:' + state.email, null);
     const since = last || Date.now() - 7 * 864e5;
     $('since').value = toLocalInput(since);
+    // El campo solo guarda minutos: se recuerda el instante exacto para no repetir la última etiqueta.
+    state.prefill = { text: $('since').value, ms: since };
     $('since-hint').textContent = last
       ? 'Empieza justo después de la última etiqueta que marcaste como hecha.'
       : 'Primera vez: por defecto busca los últimos 7 días. Cámbialo si quieres.';
@@ -151,7 +156,8 @@ async function demoLabels() {
 
 async function search() {
   error(''); show('step-review', false); show('step-result', false);
-  const since = new Date($('since').value).getTime();
+  const typed = $('since').value;
+  const since = state.prefill && state.prefill.text === typed ? state.prefill.ms : new Date(typed).getTime();
   if (!since) return error('Elige una fecha válida.');
   state.since = since;
   $('btn-search').disabled = true;
@@ -165,6 +171,9 @@ async function search() {
     for (const m of raw) {
       const { title, deadline } = parseSubject(m.subject);
       const c = classify(title);
+      // Un correo de etiqueta sin PDF reconocible nunca se pierde en silencio: sale en la lista con aviso.
+      if (!m.pdfs.length) labels.push({ key: m.id + ':sin-pdf', date: m.date, title, deadline, account: m.account || state.email.split('@')[0],
+        group: c.group, reason: c.reason, include: false, err: 'sin PDF adjunto', bytes: null, layout: null });
       for (const pdf of m.pdfs) {
         progress(`Analizando etiquetas… ${++k}`, 0.6 + 0.4 * k / Math.max(1, raw.length));
         let layout = null, err = null;
@@ -199,12 +208,13 @@ function renderReview(scroll = true) {
   $('summary').textContent = `${L.length} etiquetas en ${accounts.length} cuenta(s)` + (out ? `; se quitan ${out}.` : '.') + ' Ordenadas de la más antigua a la más nueva.';
 
   const w = [];
-  const soon = L.filter(l => l.include && l.deadline && l.deadline - Date.now() < 36 * 36e5);
+  const soon = L.filter(l => l.include && expiresSoon(l));
   if (soon.length) w.push(`<div class="warn"><b>${soon.length} caducan hoy o mañana.</b> Van marcadas con ⏰.</div>`);
-  if (state.cancels.length) w.push(`<div class="warn"><b>${state.cancels.length} petición(es) de cancelación.</b> Revísalas en Vinted antes de enviar:<ul>` +
+  if (state.cancels.length) w.push(`<div class="warn"><b>${state.cancels.length} petición(es) de cancelación.</b> Solo es un aviso: no se quita ninguna etiqueta.<ul>` +
     state.cancels.map(c => `<li>${fmtDate(c.date)} — ${escapeHtml(c.article || '¿?')}${c.reason ? ` <i>(${escapeHtml(c.reason)})</i>` : ''}</li>`).join('') + '</ul></div>');
-  const bad = L.filter(l => l.err);
-  if (bad.length) w.push(`<div class="warn"><b>${bad.length} etiqueta(s) no se han podido leer</b> y no se incluirán.</div>`);
+  const bad = L.filter(l => l.err && l.group !== 'fuera');
+  if (bad.length) w.push(`<div class="warn"><b>${bad.length} etiqueta(s) no se han podido leer</b> y NO estarán en los PDF. Descárgalas desde Vinted:<ul>` +
+    bad.map(l => `<li>${fmtDate(l.date)} — ${escapeHtml(l.title)}</li>`).join('') + '</ul></div>');
   $('warnings').innerHTML = w.join('');
 
   let html = '';
@@ -215,7 +225,7 @@ function renderReview(scroll = true) {
       if (!items.length) continue;
       html += `<div class="group"><h3><span>${g === 'fuera' ? 'Se quitan' : escapeHtml(g)}</span><span class="muted small">${items.length}</span></h3>`;
       items.forEach((l, i) => {
-        const soonTag = l.deadline && l.deadline - Date.now() < 36 * 36e5 ? '<span class="tag soon">⏰</span>' : '';
+        const soonTag = expiresSoon(l) ? '<span class="tag soon">⏰</span>' : '';
         const opts = [...groupOrder(), 'fuera'].map(o => `<option value="${escapeHtml(o)}"${o === l.group ? ' selected' : ''}>${o === 'fuera' ? 'Quitar' : 'PDF ' + escapeHtml(o)}</option>`).join('');
         html += `<div class="item${l.include ? '' : ' off'}"><input type="checkbox" data-key="${escapeHtml(l.key)}"${l.include ? ' checked' : ''}${l.err ? ' disabled' : ''} aria-label="Incluir">` +
           `<span class="n">${i + 1}.</span><span class="t">${escapeHtml(l.title)}${soonTag}${l.reason ? `<span class="tag">${escapeHtml(l.reason)}</span>` : ''}` +
@@ -298,7 +308,7 @@ function saveLast() {
   const used = state.labels.filter(l => l.include);
   if (!used.length) return;
   const last = Math.max(...state.labels.map(l => l.date));
-  store.set('last:' + state.email, last + 1000);
+  store.set('last:' + state.email, last + 1);
   const l = state.labels.find(x => x.date === last);
   $('saved-msg').textContent = `Hecho. La próxima vez empezará después de: ${l.title.slice(0, 60)} (${fmtDate(last)}).`;
   show('saved-msg', true);
