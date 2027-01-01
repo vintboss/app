@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Etiquetas Rápidas</title>
+<meta name="description" content="Saca las etiquetas de envío de tus ventas desde Gmail, ordenadas y recortadas a 100×150 mm.">
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Etiquetas">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="config.js"></script>
+<script src="crop.js"></script>
+<script src="gmail.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Etiquetas Rápidas</h1>
+</header>
+
+<main>
+  <!-- Paso 1: sesión -->
+  <section id="step-login" class="card">
+    <h2>1. Entra con tu Gmail</h2>
+    <p class="muted">La app solo <b>lee</b> los correos de etiquetas. Todo se hace en tu móvil: tus correos no se envían a ningún sitio.</p>
+    <button id="btn-login" class="primary">Iniciar sesión con Google</button>
+    <div id="who" class="who" hidden>
+      <span id="who-email"></span>
+      <button id="btn-logout" class="link">Cerrar sesión</button>
+    </div>
+  </section>
+
+  <!-- Paso 2: desde cuándo -->
+  <section id="step-search" class="card" hidden>
+    <h2>2. ¿Desde cuándo?</h2>
+    <label class="field">
+      <span>Etiquetas llegadas después de</span>
+      <input type="datetime-local" id="since">
+    </label>
+    <p id="since-hint" class="muted small"></p>
+    <button id="btn-search" class="primary">Buscar etiquetas</button>
+  </section>
+
+  <!-- Progreso -->
+  <section id="progress" class="card" hidden>
+    <p id="progress-text">Buscando…</p>
+    <div class="bar"><div id="progress-bar"></div></div>
+  </section>
+
+  <!-- Paso 3: revisar -->
+  <section id="step-review" class="card" hidden>
+    <h2>3. Revisa la lista</h2>
+    <p id="summary" class="muted"></p>
+    <div class="options">
+      <p class="opt-title">¿Qué PDF quieres?</p>
+      <label class="switch"><input type="checkbox" id="opt-lots"><span>Un PDF con los <b>lotes</b> (pedidos de varios artículos)</span></label>
+      <p class="opt-sub">Tus PDF por palabra del título:</p>
+      <div id="rules"></div>
+      <button type="button" id="btn-add-rule" class="add">+ Añadir PDF por palabra (ej. Adidas)</button>
+      <label class="switch"><input type="checkbox" id="opt-exclude"><span>Quitar las etiquetas que digan:</span></label>
+      <input type="text" id="opt-exclude-words" placeholder="lote" aria-label="Palabras para quitar, separadas por comas">
+      <p class="muted small" id="opt-hint"></p>
+    </div>
+    <div id="warnings"></div>
+    <div id="lists"></div>
+    <button id="btn-build" class="primary">Crear PDF</button>
+  </section>
+
+  <!-- Paso 4: resultado -->
+  <section id="step-result" class="card" hidden>
+    <h2>4. Tus PDF (100×150 mm)</h2>
+    <p class="muted small">Pulsa <b>Imprimir</b> y elige la app de tu impresora en el menú de compartir.</p>
+    <div id="outputs"></div>
+    <button id="btn-save-last" class="secondary">Marcar como hechas (la próxima vez empieza aquí)</button>
+    <p id="saved-msg" class="ok small" hidden></p>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
