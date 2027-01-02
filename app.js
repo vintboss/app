@@ -28,6 +28,20 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 const wordRe = (w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'iu');
 
 function show(id, on = true) { $(id).hidden = !on; }
+// ---------- aspecto claro u oscuro ----------
+// Mientras no se toque el botón, sigue el del móvil.
+const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.dataset.theme || (sysDark.matches ? 'dark' : 'light')) === 'dark';
+function paintTheme() {
+  const d = isDark();
+  $('btn-theme').classList.toggle('is-dark', d);
+  $('btn-theme').setAttribute('aria-label', d ? 'Cambiar a aspecto claro' : 'Cambiar a aspecto oscuro');
+  document.querySelector('meta[name=theme-color]').content = d ? '#0b0f14' : '#0f766e';
+}
+$('btn-theme').onclick = () => { const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; store.set('aspecto', t); paintTheme(); };
+sysDark.addEventListener('change', paintTheme);
+paintTheme();
+
 document.addEventListener('gmail-espera', (e) => show('wait-note', e.detail));
 function error(msg) { $('error').textContent = msg || ''; show('error', !!msg); if (msg) $('error').scrollIntoView({ block: 'center' }); }
 function progress(text, frac) {

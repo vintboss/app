@@ -182,7 +182,15 @@
   };
 
   // ---------- gráfico de facturación ----------
-  let chartMode = 'day', chartSel = null;
+  let chartMode = 'day', chartSel = null, chartOnly = null;
+  // Cada cuenta tiene siempre el mismo color: el de su orden de llegada. De la novena en adelante van juntas.
+  function chartAccounts() {
+    const names = [...new Set(data.sales.map(s => s.account).filter(Boolean))], list = names.slice(0, 8).map((a, i) => ({ name: a, color: `var(--s${i + 1})` }));
+    const of = new Map(list.map(a => [a.name, a]));
+    const extra = (name, hit) => { if (data.sales.some(s => hit(s.account))) list.push({ name, color: 'var(--muted)', hit }); };
+    extra('Otras cuentas', a => a && !of.has(a)); extra('Sin cuenta', a => !a);
+    return { list, find: (a) => of.get(a) || list.find(x => x.hit && x.hit(a)) };
+  }
   function drawChart() {
     const now = new Date(), Y = now.getFullYear(), M = now.getMonth(), D = now.getDate(), periods = [];
     if (chartMode === 'day') for (let i = 13; i >= 0; i--) {
@@ -196,8 +204,15 @@
       periods.push({ k, label: MONTHS[+k.slice(5) - 1].slice(0, 3), name: showMonth(k) });
     }
     const keyOf = { day: d => d, week: monday, month: d => d.slice(0, 7) }[chartMode];
-    const by = new Map(periods.map(p => [p.k, Object.assign(p, { c: 0, n: 0 })]));
-    for (const s of data.sales) { const p = by.get(keyOf(s.date)); if (p) { p.c += s.cents; p.n++; } }
+    const accs = chartAccounts();
+    if (!accs.list.some(a => a.name === chartOnly)) chartOnly = null;
+    const by = new Map(periods.map(p => [p.k, Object.assign(p, { c: 0, n: 0, parts: new Map(accs.list.map(a => [a, { c: 0, n: 0 }])) })]));
+    for (const s of data.sales) {
+      const p = by.get(keyOf(s.date)), a = accs.find(s.account); if (!p) continue;
+      const q = p.parts.get(a); q.c += s.cents; q.n++;
+      if (!chartOnly || a.name === chartOnly) { p.c += s.cents; p.n++; }
+    }
+    const shown = accs.list.filter(a => !chartOnly || a.name === chartOnly);
     // Escala redonda: siempre empieza en 0 y tiene como mucho 4 tramos.
     const max = Math.max(...periods.map(p => p.c), 1000);
     let step = 500; for (const f of [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000]) { if (step * 4 >= max) break; step = f; }
@@ -207,8 +222,13 @@
     $('chart-when').textContent = `${sel.name} · ${sel.n} venta${sel.n === 1 ? '' : 's'}`; $('chart-value').textContent = eur(sel.c);
     document.querySelectorAll('#chart-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === chartMode));
     $('chart').innerHTML = `<div class="plot">${ticks.map(t => `<i class="grid" style="bottom:${t / top * 100}%"><span>${eur(t).replace(',00', '')}</span></i>`).join('')}
-      <div class="bars">${periods.map(p => `<button type="button" data-k="${p.k}" aria-pressed="${p === sel}" title="${p.name}: ${eur(p.c)}" aria-label="${p.name}: ${eur(p.c)}, ${p.n} ventas"><i style="height:${p.c / top * 100}%"></i></button>`).join('')}</div></div>
+      <div class="bars">${periods.map(p => `<button type="button" data-k="${p.k}" aria-pressed="${p === sel}" title="${p.name}: ${eur(p.c)}" aria-label="${p.name}: ${eur(p.c)}, ${p.n} ventas">${shown.filter(a => p.parts.get(a).c).reverse().map(a => `<i style="height:${p.parts.get(a).c / top * 100}%;background:${a.color}"></i>`).join('')}</button>`).join('')}</div></div>
       <div class="xlab">${periods.map(p => `<span${p === sel ? ' class="on"' : ''}>${p.label}</span>`).join('')}</div>`;
+    // Leyenda con lo de cada cuenta en la barra elegida. Al tocar una cuenta se ve sola.
+    $('chart-accounts').innerHTML = accs.list.map((a, i) => { const q = sel.parts.get(a);
+      return `<button type="button" data-i="${i}" aria-pressed="${a.name === chartOnly}" class="${chartOnly && a.name !== chartOnly ? 'off' : ''}"><i style="background:${a.color}"></i><span>${escapeHtml(a.name)}<small>${q.n} venta${q.n === 1 ? '' : 's'}</small></span><b>${eur(q.c)}</b></button>`; }).join('');
+    $('chart-accounts').querySelectorAll('button').forEach(b => { b.onclick = () => { const a = accs.list[b.dataset.i].name; chartOnly = chartOnly === a ? null : a; drawChart(); $('chart-accounts').querySelector(`[data-i="${b.dataset.i}"]`).focus({ preventScroll: true }); }; });
+    show('chart-hint', accs.list.length > 1); $('chart-hint').textContent = chartOnly ? `Solo ${chartOnly}. Tócala otra vez para ver todas.` : 'Toca una cuenta para verla sola.';
     $('chart').querySelectorAll('.bars button').forEach(b => { b.onclick = () => { chartSel = b.dataset.k; drawChart(); $('chart').querySelector(`[data-k="${chartSel}"]`).focus({ preventScroll: true }); }; });
   }
   document.querySelectorAll('#chart-mode button').forEach(b => { b.onclick = () => { chartMode = b.dataset.mode; chartSel = null; drawChart(); }; });

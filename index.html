@@ -12,6 +12,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
+<script>
+// Antes de pintar nada, para que no se vea un destello del otro aspecto.
+(function () {
+  var t = null; try { t = JSON.parse(localStorage.getItem('aspecto')); } catch (e) {}
+  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
@@ -23,6 +30,10 @@
 <body>
 <header class="top">
   <h1>Vintboss</h1>
+  <button type="button" id="btn-theme" class="theme-btn">
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
   <button type="button" id="btn-accounts" class="acc-btn" aria-haspopup="dialog"><span id="acc-current">Cuentas</span><span aria-hidden="true">▾</span></button>
 </header>
 <p id="wait-note" class="wait-note" role="status" hidden>Google pide ir más despacio. Sigo solo en unos segundos: no cierres la app.</p>
@@ -144,6 +155,8 @@
     </div>
     <p class="chart-read" aria-live="polite"><span id="chart-when"></span><b id="chart-value"></b></p>
     <div id="chart" class="chart"></div>
+    <div id="chart-accounts" class="chart-acc"></div>
+    <p id="chart-hint" class="muted small" hidden></p>
   </section>
   <section class="card">
     <h2>Leer ventas de Gmail</h2>
