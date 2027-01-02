@@ -14,20 +14,31 @@
       const opts = { client_id: window.APP_CONFIG.GOOGLE_CLIENT_ID, scope: SCOPE,
         callback: (r) => {
           if (r.error) return reject(new Error(r.error_description || r.error));
-          resolve({ token: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 });
+          resolve({ token: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000, noScope: !!r.scope && !r.scope.split(' ').includes(SCOPE) });
         },
         error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'has cerrado la ventana de Google' : e.message || e.type || 'Inicio de sesión cancelado')),
       };
       if (email) opts.login_hint = email;
-      google.accounts.oauth2.initTokenClient(opts).requestAccessToken({ prompt: add ? 'select_account' : '' });
+      google.accounts.oauth2.initTokenClient(opts).requestAccessToken({ prompt: add ? 'select_account consent' : '' });
     });
   }
 
   // Entra con una cuenta y devuelve su correo. Si falla, la cuenta que había sigue puesta.
   async function connect(opts) {
     const t = await ask(opts);
-    const r = await fetch(API + '/profile', { headers: { Authorization: 'Bearer ' + t.token } });
-    if (!r.ok) throw new Error(r.status === 403 ? 'falta el permiso para leer el correo: marca la casilla al entrar' : 'Gmail respondió ' + r.status);
+    if (t.noScope) throw new Error('Google no ha dado permiso para leer el correo. Prueba otra vez desde «Añadir otra cuenta» y toca Continuar en todas las pantallas');
+    let r;
+    // Un permiso recién dado puede tardar unos segundos en valer.
+    for (let i = 0; i < 4; i++) {
+      r = await fetch(API + '/profile', { headers: { Authorization: 'Bearer ' + t.token } });
+      if (r.status !== 403 || i === 3) break;
+      await new Promise(s => setTimeout(s, 1500 * (i + 1)));
+    }
+    if (!r.ok) {
+      const e = (await r.json().catch(() => ({}))).error || {};
+      const why = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ').slice(0, 300);
+      throw new Error(`Gmail respondió ${r.status}${why ? ' (' + why + ')' : ''}`);
+    }
     const email = (await r.json()).emailAddress;
     // Con una lectura en marcha solo vale la misma cuenta.
     if (running && current && email !== current) throw new Error('has entrado con otra cuenta mientras se leía ' + current + '. Prueba otra vez');
