@@ -147,3 +147,19 @@ input[type=date] { min-width: 0; -webkit-appearance: none; appearance: none; }
 .tiles span, .tiles small { display: block; font-size: 13px; color: var(--muted); }
 .tiles b { display: block; font-size: 18px; margin: 4px 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dayhead { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; background: var(--chip); border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
+.seg { display: flex; gap: 4px; background: var(--chip); border-radius: 10px; padding: 4px; margin-bottom: 12px; }
+.seg button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-weight: 600; font-size: 15px; }
+.seg button[aria-pressed=true] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+.chart-read { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.chart-read b { color: var(--text); font-size: 22px; white-space: nowrap; }
+.chart { --axis: 52px; }
+.plot { position: relative; height: 180px; }
+.plot .grid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.plot .grid span { position: absolute; left: 0; top: -17px; font: 11px/16px system-ui, sans-serif; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bars { position: absolute; inset: 0 0 0 var(--axis); display: flex; }
+.bars button { flex: 1; min-width: 0; height: 100%; padding: 0 1px; border: 0; border-radius: 6px 6px 0 0; background: none; display: flex; align-items: flex-end; justify-content: center; }
+.bars button i { display: block; width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.bars button:hover, .bars button[aria-pressed=true] { background: color-mix(in srgb, var(--muted) 20%, transparent); }
+.xlab { display: flex; margin: 6px 0 0 var(--axis); }
+.xlab span { flex: 1; min-width: 0; text-align: center; font-size: 11px; line-height: 1.3; color: var(--muted); }
+.xlab span.on { color: var(--text); font-weight: 700; }

@@ -137,6 +137,14 @@
     <div><span>Este mes</span><b id="now-month"></b><small id="now-month-n"></small></div>
   </section>
   <section class="card">
+    <h2>Lo que facturas</h2>
+    <div class="seg" id="chart-mode" role="group" aria-label="Ver por">
+      <button type="button" data-mode="day">Días</button><button type="button" data-mode="week">Semanas</button><button type="button" data-mode="month">Meses</button>
+    </div>
+    <p class="chart-read" aria-live="polite"><span id="chart-when"></span><b id="chart-value"></b></p>
+    <div id="chart" class="chart"></div>
+  </section>
+  <section class="card">
     <h2>Leer ventas de Gmail</h2>
     <p class="muted small">Suma cada venta <b>el día que el cliente paga</b>. No repite ninguna. Se leen solas al iniciar sesión. Si luego una se cancela o te la devuelven, bórrala con la ✕.</p>
     <div id="sales-who" class="who" hidden><span id="sales-email"></span><button type="button" id="btn-switch" class="link">Cambiar de cuenta</button></div>

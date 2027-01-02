@@ -175,6 +175,38 @@
     render();
   };
 
+  // ---------- gráfico de facturación ----------
+  let chartMode = 'day', chartSel = null;
+  function drawChart() {
+    const now = new Date(), Y = now.getFullYear(), M = now.getMonth(), D = now.getDate(), periods = [];
+    if (chartMode === 'day') for (let i = 13; i >= 0; i--) {
+      const d = new Date(Y, M, D - i), k = dayStr(d), name = WEEKDAYS[d.getDay()];
+      periods.push({ k, label: `${name[0]}<br>${d.getDate()}`, name: i ? `${name} ${showDay(k)}` : 'Hoy' });
+    } else if (chartMode === 'week') for (let i = 7; i >= 0; i--) {
+      const k = monday(dayStr(new Date(Y, M, D - 7 * i))), e = toDate(k); e.setDate(e.getDate() + 6);
+      periods.push({ k, label: `${+k.slice(8)}/${+k.slice(5, 7)}`, name: i ? `Del ${showDay(k).slice(0, 5)} al ${showDay(dayStr(e)).slice(0, 5)}` : 'Esta semana' });
+    } else for (let i = 5; i >= 0; i--) {
+      const k = dayStr(new Date(Y, M - i, 1)).slice(0, 7);
+      periods.push({ k, label: MONTHS[+k.slice(5) - 1].slice(0, 3), name: showMonth(k) });
+    }
+    const keyOf = { day: d => d, week: monday, month: d => d.slice(0, 7) }[chartMode];
+    const by = new Map(periods.map(p => [p.k, Object.assign(p, { c: 0, n: 0 })]));
+    for (const s of data.sales) { const p = by.get(keyOf(s.date)); if (p) { p.c += s.cents; p.n++; } }
+    // Escala redonda: siempre empieza en 0 y tiene como mucho 4 tramos.
+    const max = Math.max(...periods.map(p => p.c), 1000);
+    let step = 500; for (const f of [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000]) { if (step * 4 >= max) break; step = f; }
+    const top = Math.ceil(max / step) * step, ticks = [];
+    for (let t = 0; t <= top; t += step) ticks.push(t);
+    const sel = by.get(chartSel) || periods[periods.length - 1];
+    $('chart-when').textContent = `${sel.name} · ${sel.n} venta${sel.n === 1 ? '' : 's'}`; $('chart-value').textContent = eur(sel.c);
+    document.querySelectorAll('#chart-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === chartMode));
+    $('chart').innerHTML = `<div class="plot">${ticks.map(t => `<i class="grid" style="bottom:${t / top * 100}%"><span>${eur(t).replace(',00', '')}</span></i>`).join('')}
+      <div class="bars">${periods.map(p => `<button type="button" data-k="${p.k}" aria-pressed="${p === sel}" title="${p.name}: ${eur(p.c)}" aria-label="${p.name}: ${eur(p.c)}, ${p.n} ventas"><i style="height:${p.c / top * 100}%"></i></button>`).join('')}</div></div>
+      <div class="xlab">${periods.map(p => `<span${p === sel ? ' class="on"' : ''}>${p.label}</span>`).join('')}</div>`;
+    $('chart').querySelectorAll('.bars button').forEach(b => { b.onclick = () => { chartSel = b.dataset.k; drawChart(); $('chart').querySelector(`[data-k="${chartSel}"]`).focus({ preventScroll: true }); }; });
+  }
+  document.querySelectorAll('#chart-mode button').forEach(b => { b.onclick = () => { chartMode = b.dataset.mode; chartSel = null; drawChart(); }; });
+
   // ---------- resumen ----------
   const inMonth = (x) => month === 'all' || x.date.startsWith(month);
   function render() {
@@ -194,6 +226,7 @@
     tile('now-day', sales.filter(s => s.date === today));
     tile('now-week', sales.filter(s => monday(s.date) === monday(today)));
     tile('now-month', sales.filter(s => s.date.slice(0, 7) === today.slice(0, 7)));
+    drawChart();
     // Ventas agrupadas por día, con lo facturado cada día.
     const rows = []; let day = '';
     for (const s of sales.slice(0, 100)) {
