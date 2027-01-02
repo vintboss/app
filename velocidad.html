@@ -1,0 +1,30 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Prueba de velocidad</title>
+<style>body{font:17px/1.45 -apple-system,sans-serif;margin:0;padding:20px;background:#f4f5f7;color:#111827;max-width:600px}label,button{display:block;width:100%;box-sizing:border-box;text-align:center;background:#0f766e;color:#fff;border:0;border-radius:12px;padding:16px;font:600 17px -apple-system,sans-serif}label.off{opacity:.5;pointer-events:none}input{display:none}#r div{background:#fff;border-radius:12px;padding:14px;margin-top:12px}canvas{width:100%;border-radius:10px;margin-top:12px;display:block}small{color:#6b7280}b{font-size:20px}</style>
+<h1 style="font-size:22px">Prueba de velocidad</h1><p>Elige de 1 a 5 fotos de prendas. Se recortan en tu móvil y <strong>no se envían a ningún sitio</strong>.</p>
+<label id="l">Elegir fotos<input type="file" id="f" accept="image/*" multiple></label><p id="e" role="status"></p><div id="r"></div>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script><script>
+const $=i=>document.getElementById(i),N=320,say=t=>{$('e').textContent=t},add=h=>$('r').insertAdjacentHTML('beforeend','<div>'+h+'</div>'),safe=s=>String(s).replace(/[<&]/g,' ').slice(0,160),sec=m=>(m/1000).toFixed(1).replace('.',',')+' s',tick=()=>new Promise(r=>setTimeout(r,60));
+const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d',{willReadFrequently:true})};
+if(window.ort)ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+let model;
+// La IA (Silueta, de U-2-Net, Apache 2.0). Versión fija y huella comprobada: si cambia un solo byte, no se usa.
+const URL_IA='https://huggingface.co/sun12520/browserpix-silueta/resolve/08dc50c03ea01fc18a3eb91b0e03e455f42b21c8/silueta.onnx',HUELLA='75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb',TAM=44173029;
+async function load(){if(model)return model;say('Descargando la IA (44 MB)…');const r=await fetch(URL_IA);if(!r.ok)throw Error('No se pudo descargar la IA ('+r.status+')');
+ const o=new Uint8Array(TAM),R=r.body.getReader();let k=0;for(;;){const {done,value}=await R.read();if(done)break;if(k+value.length>TAM)throw Error('La IA descargada no es la esperada');o.set(value,k);k+=value.length;say(`Descargando la IA: ${Math.round(k/TAM*100)} %`)}
+ const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',o))].map(x=>x.toString(16).padStart(2,'0')).join('');if(h!==HUELLA)throw Error('La IA descargada no es la esperada');
+ // La gráfica no admite ceil_mode=1; con 320 píxeles da igual, así que se pone a 0.
+ const t=[10,9,...new TextEncoder().encode('ceil_mode'),24,1];for(let i=o.indexOf(10);i>=0&&i<o.length-t.length;i=o.indexOf(10,i+1)){let j=1;while(j<t.length&&o[i+j]===t[j])j++;if(j===t.length)o[i+j-1]=0}
+ return model=o}
+async function cut(s,img){const t0=performance.now(),c=cv(N,N);c.imageSmoothingQuality='high';c.drawImage(img,0,0,N,N);const d=c.getImageData(0,0,N,N).data,t=new Float32Array(3*N*N),m=[.485,.456,.406],v=[.229,.224,.225];let x=1;for(let i=0;i<d.length;i++)if(i%4<3&&d[i]>x)x=d[i];
+ for(let p=0;p<N*N;p++)for(let q=0;q<3;q++)t[q*N*N+p]=(d[p*4+q]/x-m[q])/v[q];
+ const o=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',t,[1,3,N,N])}),a=await o[s.outputNames[0]].getData();let lo=1/0,hi=-1/0;for(let i=0;i<N*N;i++){lo=Math.min(lo,a[i]);hi=Math.max(hi,a[i])}
+ const z=c.createImageData(N,N);for(let p=0;p<N*N;p++)z.data[p*4+3]=(a[p]-lo)/(hi-lo)*255;c.putImageData(z,0,0);return [performance.now()-t0,c.canvas]}
+$('f').onchange=async()=>{const F=[...$('f').files].slice(0,5);if(!F.length)return;$('l').classList.add('off');$('r').innerHTML='';let lock;try{lock=await navigator.wakeLock?.request('screen')}catch{}
+ try{if(!window.ort)throw Error('No ha cargado el programa. Revisa la conexión.');const M=await load(),I=[];for(const f of F){const i=new Image;i.src=URL.createObjectURL(f);await i.decode();I.push(i)}
+ let last;for(const [ep,name] of [['webgpu','Con la gráfica'],['wasm','Con el procesador']]){if(ep=='webgpu'&&!navigator.gpu){add(`${name}: <b>no disponible</b><br><small>Este navegador no la ofrece</small>`);continue}
+  try{say(name+': preparando…');await tick();const t0=performance.now(),s=await ort.InferenceSession.create(M.slice(),{executionProviders:[ep]}),pre=performance.now()-t0,T=[];
+   for(let n=0;n<4;n++){say(`${name}: pasada ${n+1} de 4…`);await tick();const i=I[n%I.length],[ms,k]=await cut(s,i);T.push(ms);last=[i,k]}
+   await s.release();const med=(T[1]+T[2]+T[3])/3;add(`${name}: <b>${sec(med)} por pasada</b><br><small>Preparar ${sec(pre)} · primera ${sec(T[0])}</small>`)}catch(e){add(`${name}: <b>falla</b><br><small>${safe(e.message||e)}</small>`)}}
+ if(last){const [i,k]=last,w=Math.min(900,i.naturalWidth),h=Math.round(w*i.naturalHeight/i.naturalWidth),c=cv(w,h);c.imageSmoothingQuality='high';c.drawImage(k,0,0,w,h);c.globalCompositeOperation='source-in';c.drawImage(i,0,0,w,h);c.globalCompositeOperation='destination-over';c.fillStyle='#a9a9a9';c.fillRect(0,0,w,h);$('r').append(c.canvas)}
+ add(`<small>${safe(navigator.userAgent)}</small>`);say('Listo. Haz una captura de esta pantalla.')}catch(e){say('Error: '+safe(e.message||e))}finally{lock?.release?.();$('l').classList.remove('off');$('f').value=''}};
+</script></html>
