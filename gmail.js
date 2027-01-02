@@ -23,6 +23,13 @@
     });
   }
 
+  // El motivo que da Google, para poder saber qué pasa.
+  async function failure(r) {
+    const e = (await r.json().catch(() => ({}))).error || {};
+    const why = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ').slice(0, 300);
+    return new Error(`Gmail respondió ${r.status}${why ? ' (' + why + ')' : ''}`);
+  }
+
   // Entra con una cuenta y devuelve su correo. Si falla, la cuenta que había sigue puesta.
   async function connect(opts) {
     const t = await ask(opts);
@@ -35,9 +42,7 @@
       await new Promise(s => setTimeout(s, 1500 * (i + 1)));
     }
     if (!r.ok) {
-      const e = (await r.json().catch(() => ({}))).error || {};
-      const why = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ').slice(0, 300);
-      throw new Error(`Gmail respondió ${r.status}${why ? ' (' + why + ')' : ''}`);
+      throw await failure(r);
     }
     const email = (await r.json()).emailAddress;
     // Con una lectura en marcha solo vale la misma cuenta.
@@ -71,12 +76,13 @@
     if (!live()) await renew();
     const url = new URL(API + path);
     if (params) for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const r = await fetch(url, { headers: { Authorization: 'Bearer ' + live() } });
       if (r.ok) return r.json();
       if (r.status === 401 && attempt === 0) { await renew(); continue; }
-      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 800 * (attempt + 1))); continue; }
-      throw new Error('Gmail respondió ' + r.status);
+      // 403: permiso recién dado que aún no vale en todos los servidores de Google, o demasiadas peticiones seguidas.
+      if ((r.status === 403 || r.status === 429 || r.status >= 500) && attempt < 4) { await new Promise(s => setTimeout(s, 1000 * 2 ** attempt)); continue; }
+      throw await failure(r);
     }
     throw new Error('Gmail no responde, prueba otra vez en un minuto.');
   }
