@@ -158,20 +158,21 @@
   // Lee un correo "La transacción se ha completado". null si no es una venta cobrada.
   function parseSale(t) {
     const tx = (t.match(/N\.º de transacción:\s*#(\d+)/) || [])[1];
-    const amount = (t.match(/Transferencia a tu saldo Vinted:\s*(\d[\d.]*,\d{2})\s*€/) || [])[1];
+    // Hasta el 24/12/2026 iba sin dos puntos. Con reembolso parcial dice "Transferido" y es lo que queda.
+    const amount = (t.match(/(?:Transferencia|Transferido) a tu saldo Vinted\s*:?\s*(\d[\d.]*,\d{2})\s*€/) || [])[1];
     if (!tx || !amount) return null;
     const f = t.match(/Fecha:\s*(\d{1,2})\/(\d{1,2})\/(\d{4}),\s*(\d{1,2}):(\d{2})/);
     return {
       tx, cents: parseInt(amount.replace(/[.,]/g, ''), 10),
-      account: ((t.match(/([\w.\-]+), se ha completado la transacción/) || [])[1] || '').toLowerCase(),
-      title: (t.match(/El pedido de\s*[“"]([\s\S]+?)[”"]\s*ha finalizado/) || [])[1]?.trim() || '',
+      account: ((t.match(/([\w.\-]+), (?:se ha completado la transacción|tu venta ha sido completada)/) || [])[1] || '').toLowerCase(),
+      title: (t.match(/El pedido de\s*[“"]([\s\S]+?)[”"]\s*ha finalizado/) || [])[1]?.trim() || (/Importe del reembolso/.test(t) ? 'Venta con reembolso parcial' : ''),
       date: f ? new Date(+f[3], f[2] - 1, +f[1], +f[4], +f[5]).getTime() : null,
     };
   }
 
   // Ventas cobradas desde `since`: { sales:[{tx, cents, account, title, date}], bad:[{date}] }
   async function findSales(since, onProgress) {
-    const ids = await listIds(`subject:"La transacción se ha completado" ${afterQ(since)}`);
+    const ids = await listIds(`{subject:"La transacción se ha completado" subject:"Se ha completado tu venta"} ${afterQ(since)}`);
     const sales = [], bad = [];
     await pool(ids, 4, async (id) => {
       const m = await api('/messages/' + id, { format: 'full' });

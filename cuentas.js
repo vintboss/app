@@ -152,7 +152,7 @@
       const ok = save();
       render();
       $('sales-msg').textContent = ok ? `${added} venta(s) nueva(s) de ${email}. ${r.sales.length - added} ya estaban.` : '';
-      if (r.bad.length) error(`${r.bad.length} correo(s) de venta no se han podido leer y NO están sumados: ` + r.bad.map(b => fmtDate(b.date)).join(', ') + '. Apúntalos a mano.');
+      if (r.bad.length) error(`${r.bad.length} correo(s) de venta no se han podido leer y NO están sumados: ` + r.bad.slice(0, 5).map(b => fmtDate(b.date)).join(', ') + (r.bad.length > 5 ? '…' : '') + '. Apúntalos a mano.');
     } catch (e) { $('sales-msg').textContent = ''; error('Error al leer las ventas: ' + e.message); }
     finally { $('btn-read-sales').disabled = false; }
   }
