@@ -1,4 +1,4 @@
-// Etiquetas Rápidas: lógica de pantalla.
+// Vintboss: lógica de pantalla.
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +28,7 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 const wordRe = (w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'iu');
 
 function show(id, on = true) { $(id).hidden = !on; }
-function error(msg) { $('error').textContent = msg || ''; show('error', !!msg); }
+function error(msg) { $('error').textContent = msg || ''; show('error', !!msg); if (msg) $('error').scrollIntoView({ block: 'center' }); }
 function progress(text, frac) {
   show('progress', text != null);
   if (text != null) { $('progress-text').textContent = text; $('progress-bar').style.width = Math.round((frac || 0) * 100) + '%'; }
@@ -115,11 +115,21 @@ $('btn-add-rule').onclick = () => {
 };
 
 // ---------- sesión ----------
-async function login() {
+const WAIT = 'Espera a que termine de leer esta cuenta y vuelve a probar.';
+const working = () => Gmail.busy || !$('progress').hidden;
+function resetSteps() {
+  ['step-review', 'step-result'].forEach(id => show(id, false));
+  state.labels = []; state.cancels = [];
+}
+// opts.email: entrar con esa cuenta. opts.add: elegir otra distinta.
+async function login(opts = {}) {
   error('');
+  if (working()) return error(WAIT);
   try {
-    if (DEMO) state.email = 'demo@ejemplo.com';
-    else { await Gmail.signIn(); state.email = (await Gmail.profile()).emailAddress; }
+    const email = DEMO ? opts.email || (opts.add ? 'otra@ejemplo.com' : 'demo@ejemplo.com')
+      : opts.email && Gmail.use(opts.email) ? opts.email : await Gmail.connect(opts);
+    if (email !== state.email) resetSteps();
+    state.email = email;
     $('who-email').textContent = state.email;
     show('btn-login', false); show('who', true); show('step-search', true);
     const last = store.get('last:' + state.email, null);
@@ -130,11 +140,15 @@ async function login() {
     $('since-hint').textContent = last
       ? 'Empieza justo después de la última etiqueta que marcaste como hecha.'
       : 'Primera vez: por defecto busca los últimos 7 días. Cámbialo si quieres.';
+    document.dispatchEvent(new Event('sesion'));
   } catch (e) { error('No se ha podido iniciar sesión: ' + e.message); }
 }
 function logout() {
+  if (working()) return error(WAIT);
   if (!DEMO) Gmail.signOut();
   state.email = ''; ['who', 'step-search', 'step-review', 'step-result'].forEach(id => show(id, false)); show('btn-login', true);
+  resetSteps();
+  document.dispatchEvent(new Event('salida'));
 }
 
 // ---------- buscar ----------
@@ -188,6 +202,7 @@ async function search() {
     }
     labels.sort((a, b) => a.date - b.date || a.key.localeCompare(b.key));
     state.labels = labels;
+    Acceso.learn(state.email, labels.map(l => l.account));
     progress(null);
     renderReview();
   } catch (e) { progress(null); error('Error al buscar: ' + e.message); }
@@ -314,7 +329,7 @@ function saveLast() {
   show('saved-msg', true);
 }
 
-$('btn-login').onclick = login;
+$('btn-login').onclick = () => login();
 $('btn-logout').onclick = logout;
 $('btn-search').onclick = search;
 $('btn-build').onclick = build;

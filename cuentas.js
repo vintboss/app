@@ -1,0 +1,237 @@
+// Cuentas del negocio: gastos (lotes y material), ventas y resumen.
+// Todo se guarda solo en este móvil (localStorage). Importes en céntimos para no arrastrar decimales.
+(function () {
+  const KEY = 'cuentas';
+  const empty = () => ({ v: 1, expenses: [], sales: [], ignored: [], sync: {} });
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+
+  let data, month = 'all';
+
+  // ---------- datos ----------
+  const okDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const okCents = (n) => Number.isInteger(n) && n > 0;
+  function clean(d) {
+    if (!isObj(d) || !Array.isArray(d.expenses) || !Array.isArray(d.sales)) return null;
+    const str = (x) => (typeof x === 'string' ? x : '');
+    return {
+      v: 1,
+      expenses: d.expenses.filter(e => isObj(e) && okDate(e.date) && okCents(e.cents) && (e.type === 'lote' || e.type === 'material'))
+        .map(e => ({ id: str(e.id) || newId(), type: e.type, kind: str(e.kind), note: str(e.note), cents: e.cents, date: e.date })),
+      sales: d.sales.filter(s => isObj(s) && okDate(s.date) && okCents(s.cents))
+        .map(s => ({ id: str(s.id) || newId(), tx: str(s.tx), account: str(s.account), title: str(s.title), cents: s.cents, date: s.date })),
+      ignored: Array.isArray(d.ignored) ? d.ignored.filter(x => typeof x === 'string') : [],
+      sync: isObj(d.sync) ? d.sync : {},
+    };
+  }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  // Devuelve false si el móvil no ha podido guardar: nunca se da por guardado algo que no lo está.
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+    catch { error('No se ha podido guardar en este móvil. No cierres la app y haz una copia de seguridad.'); return false; }
+  }
+
+  // "29", "29,5", "29.50", "1.234,50" -> céntimos (o null)
+  function parseMoney(s) {
+    let t = String(s).replace(/[€\s\u00a0]/g, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '');
+    t = t.replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+    const c = Math.round(parseFloat(t) * 100);
+    return c > 0 ? c : null;
+  }
+  function eur(c) {
+    const a = Math.abs(c), int = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return (c < 0 ? '−' : '') + int + ',' + pad(a % 100) + ' €';
+  }
+  const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const showDay = (s) => s.split('-').reverse().join('/');
+  const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  const showMonth = (m) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+  const sum = (arr) => arr.reduce((t, x) => t + x.cents, 0);
+  const newest = (a, b) => b.date.localeCompare(a.date);
+
+  // Después de definir las funciones de arriba: clean() las necesita.
+  const saved = store.get(KEY, null);
+  data = clean(saved) || empty();
+  // Si lo guardado no se entiende, se aparta una copia en vez de machacarlo.
+  if (saved && !clean(saved)) store.set(KEY + ':apartado', saved);
+
+  // ---------- pestañas ----------
+  function tab(name) {
+    document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== 'view-' + name; });
+    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'));
+    error(''); window.scrollTo(0, 0);
+    if (name === 'ventas') syncAccount();
+    if (name !== 'etiquetas') render();
+  }
+  document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => tab(b.dataset.tab); });
+
+  // ---------- gastos ----------
+  function row(title, sub, cents, sign, onDelete) {
+    const el = document.createElement('div'); el.className = 'mov';
+    el.innerHTML = `<span class="mt"><span class="name2">${escapeHtml(title)}</span><span class="d">${escapeHtml(sub)}</span></span><b>${sign}${eur(cents)}</b><button type="button" class="mini del" aria-label="Borrar">✕</button>`;
+    el.querySelector('button').onclick = () => { if (confirm(`¿Borrar "${title}" de ${eur(cents)}?`)) { onDelete(); save(); render(); } };
+    return el;
+  }
+  function fill(id, rows, emptyText) {
+    const box = $(id); box.innerHTML = '';
+    if (!rows.length) { box.innerHTML = `<p class="muted small">${emptyText}</p>`; return; }
+    rows.forEach(r => box.append(r));
+  }
+  function addExpense(type, amountId, dateId, extra) {
+    error('');
+    const cents = parseMoney($(amountId).value), date = $(dateId).value;
+    if (!cents) return error('Escribe un importe válido, por ejemplo 300 o 12,50.');
+    if (!okDate(date)) return error('Elige la fecha.');
+    data.expenses.push({ id: newId(), type, kind: '', note: '', cents, date, ...extra });
+    const ok = save();
+    if (ok) $(amountId).value = '';
+    render();
+    return ok;
+  }
+  $('btn-add-lot').onclick = () => { if (addExpense('lote', 'lot-amount', 'lot-date', { note: $('lot-note').value.trim() })) $('lot-note').value = ''; };
+  $('btn-add-mat').onclick = () => {
+    const kind = $('mat-kind').value.trim();
+    if (!kind) return error('Escribe qué es, por ejemplo bolsas o celo.');
+    if (addExpense('material', 'mat-amount', 'mat-date', { kind })) $('mat-kind').value = '';
+  };
+
+  // ---------- ventas ----------
+  function addMailSales(found) {
+    const known = new Set([...data.sales.map(s => s.tx).filter(Boolean), ...data.ignored]);
+    let added = 0;
+    for (const s of found) {
+      if (known.has(s.tx)) continue;
+      known.add(s.tx);
+      data.sales.push({ id: newId(), tx: s.tx, account: s.account, title: s.title, cents: s.cents, date: dayStr(new Date(s.date)) });
+      added++;
+    }
+    return added;
+  }
+  const defaultSince = (email) => {
+    const last = data.sync[email];
+    // Dos días de margen: las repetidas se descartan por su número de transacción.
+    if (last) return dayStr(new Date(last - 2 * 864e5));
+    const d = new Date(); return dayStr(new Date(d.getFullYear(), d.getMonth(), 1));
+  };
+  // Cuenta conectada y desde cuándo leer (sigue donde se quedó esa cuenta).
+  function syncAccount() {
+    show('sales-who', !!state.email); $('sales-email').textContent = state.email;
+    $('sales-since').value = defaultSince(state.email);
+  }
+  $('btn-switch').onclick = () => Acceso.open();
+  document.addEventListener('salida', () => { $('sales-msg').textContent = ''; syncAccount(); });
+  // Al iniciar sesión (en cualquier pestaña) las ventas se leen solas.
+  let chosen = null;
+  document.addEventListener('sesion', () => {
+    if (DEMO) return;
+    syncAccount();
+    if (chosen) { $('sales-since').value = chosen; chosen = null; }
+    readSales();
+  });
+  $('btn-read-sales').onclick = () => {
+    error('');
+    if (state.email) return readSales();
+    const typed = $('sales-since').value;
+    chosen = typed === defaultSince('') ? null : typed;
+    login();
+  };
+  async function readSales() {
+    $('sales-msg').textContent = '';
+    const v = $('sales-since').value, email = state.email;
+    if (!okDate(v)) return error('Elige desde qué fecha leer.');
+    const since = new Date(v + 'T00:00:00').getTime(), started = Date.now();
+    $('btn-read-sales').disabled = true;
+    try {
+      $('sales-msg').textContent = 'Buscando ventas…';
+      const r = await Gmail.findSales(since, (d, n) => { $('sales-msg').textContent = `Leyendo ventas… ${d} de ${n}`; });
+      const added = addMailSales(r.sales);
+      Acceso.learn(email, r.sales.map(s => s.account));
+      if (!r.bad.length) data.sync[email] = started;
+      const ok = save();
+      render();
+      $('sales-msg').textContent = ok ? `${added} venta(s) nueva(s) de ${email}. ${r.sales.length - added} ya estaban.` : '';
+      if (r.bad.length) error(`${r.bad.length} correo(s) de venta no se han podido leer y NO están sumados: ` + r.bad.map(b => fmtDate(b.date)).join(', ') + '. Apúntalos a mano.');
+    } catch (e) { $('sales-msg').textContent = ''; error('Error al leer las ventas: ' + e.message); }
+    finally { $('btn-read-sales').disabled = false; }
+  }
+  $('btn-add-sale').onclick = () => {
+    error('');
+    const cents = parseMoney($('sale-amount').value), date = $('sale-date').value;
+    if (!cents) return error('Escribe un importe válido, por ejemplo 29 o 32,50.');
+    if (!okDate(date)) return error('Elige la fecha.');
+    data.sales.push({ id: newId(), tx: '', account: $('sale-account').value.trim().toLowerCase(), title: 'Apuntado a mano', cents, date });
+    if (save()) $('sale-amount').value = '';
+    render();
+  };
+
+  // ---------- resumen ----------
+  const inMonth = (x) => month === 'all' || x.date.startsWith(month);
+  function render() {
+    const lots = data.expenses.filter(e => e.type === 'lote').sort(newest);
+    const mats = data.expenses.filter(e => e.type === 'material').sort(newest);
+    const dropExp = (e) => () => { data.expenses = data.expenses.filter(x => x !== e); };
+    fill('lot-list', lots.map(e => row(e.note || 'Lote', showDay(e.date), e.cents, '−', dropExp(e))), 'Todavía no hay lotes.');
+    fill('mat-list', mats.map(e => row(e.kind || 'Material', showDay(e.date) + (e.note ? ' · ' + e.note : ''), e.cents, '−', dropExp(e))), 'Todavía no hay gastos de material.');
+    // Sugerencias: lo que cada uno ya ha escrito antes.
+    $('mat-used').innerHTML = [...new Set(mats.map(e => e.kind).filter(Boolean))].map(k => `<option value="${escapeHtml(k)}">`).join('');
+    $('lot-total').textContent = eur(sum(lots)); $('mat-total').textContent = eur(sum(mats));
+
+    const sales = [...data.sales].sort(newest);
+    $('sale-total').textContent = eur(sum(sales)); $('sale-count').textContent = `${sales.length}`;
+    fill('sale-list', sales.slice(0, 100).map(s => row(s.title || 'Venta', showDay(s.date) + (s.account ? ' · ' + s.account : ''), s.cents, '+', () => {
+      data.sales = data.sales.filter(x => x !== s); if (s.tx) data.ignored.push(s.tx);
+    })), 'Todavía no hay ventas.');
+    show('sale-more', sales.length > 100);
+
+    const months = [...new Set([...data.expenses, ...data.sales].map(x => x.date.slice(0, 7)))].sort().reverse();
+    if (month !== 'all' && !months.includes(month)) month = 'all';
+    $('month').innerHTML = '<option value="all">Todo el tiempo</option>' + months.map(m => `<option value="${m}">${showMonth(m)}</option>`).join('');
+    $('month').value = month;
+
+    const S = data.sales.filter(inMonth), L = sum(lots.filter(inMonth)), M = sum(mats.filter(inMonth)), V = sum(S), B = V - L - M;
+    $('sum-sales').textContent = eur(V); $('sum-lots').textContent = eur(-L); $('sum-mats').textContent = eur(-M);
+    $('sum-profit').textContent = eur(B); $('sum-profit').className = B < 0 ? 'neg' : 'pos';
+    $('sum-x').textContent = month === 'all' && L ? `Has vendido x${(V / L).toFixed(1).replace('.', ',')} lo que te han costado los lotes.` : '';
+
+    const by = new Map();
+    for (const s of S) { const a = by.get(s.account) || { n: 0, c: 0 }; a.n++; a.c += s.cents; by.set(s.account, a); }
+    $('by-account').innerHTML = [...by].sort((a, b) => b[1].c - a[1].c).map(([a, t]) => `<div class="line"><span>${escapeHtml(a || 'Sin cuenta')} <span class="muted small">${t.n} venta(s)</span></span><b>${eur(t.c)}</b></div>`).join('') || '<p class="muted small">Sin ventas en este periodo.</p>';
+    $('by-month').innerHTML = months.map(m => {
+      const f = (x) => x.date.startsWith(m), v = sum(data.sales.filter(f)), g = sum(data.expenses.filter(f));
+      return `<div class="line"><span>${showMonth(m)}<span class="d">Ventas ${eur(v)} · Gastos ${eur(g)}</span></span><b class="${v - g < 0 ? 'neg' : 'pos'}">${eur(v - g)}</b></div>`;
+    }).join('') || '<p class="muted small">Aún no hay nada apuntado.</p>';
+    $('accounts').innerHTML = [...new Set(data.sales.map(s => s.account).filter(Boolean))].map(a => `<option value="${escapeHtml(a)}">`).join('');
+  }
+  $('month').onchange = () => { month = $('month').value; render(); };
+
+  // ---------- copia de seguridad ----------
+  $('btn-backup').onclick = () => {
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const o = { name: `cuentas-${dayStr(new Date())}.json`, blob };
+    const file = new File([blob], o.name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') error('No se pudo compartir: ' + e.message); });
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = o.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  };
+  $('btn-restore').onclick = () => $('restore-file').click();
+  $('restore-file').onchange = async () => {
+    const f = $('restore-file').files[0]; $('restore-file').value = '';
+    if (!f) return;
+    error('');
+    let d = null; try { d = clean(JSON.parse(await f.text())); } catch {}
+    if (!d) return error('Ese archivo no es una copia de seguridad de la app.');
+    if (!confirm(`La copia tiene ${d.expenses.length} gasto(s) y ${d.sales.length} venta(s). Sustituirá lo que hay ahora (${data.expenses.length} y ${data.sales.length}). ¿Seguimos?`)) return;
+    data = d; save(); render();
+  };
+
+  // ---------- inicio ----------
+  ['lot-date', 'mat-date', 'sale-date'].forEach(id => { $(id).value = dayStr(new Date()); });
+  $('sales-since').value = defaultSince('');
+  render();
+  window.Cuentas = { parseMoney, eur, addMailSales, render, tab, get data() { return data; } };
+})();

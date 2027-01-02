@@ -1,4 +1,4 @@
-# Etiquetas Rápidas
+# Vintboss
 
 App web (funciona en el iPhone desde Safari) que busca en Gmail los correos
 "Etiqueta de envío para…" de Vinted, los ordena por fecha, los separa en
@@ -31,6 +31,9 @@ en icloud.com → Mail → Ajustes → **Reglas** crea una regla:
 
 - `index.html`, `style.css`, `app.js` – pantalla y lógica.
 - `gmail.js` – lectura de Gmail (Google Identity Services + Gmail API).
+- `acceso.js` – cuentas de Gmail guardadas (cambiar, añadir, quitar).
+- `cuentas.js` – gastos, ventas y resumen.
+- `recogidas.js` – paquetes por recoger.
 - `crop.js` – recorte de etiquetas (pdf.js + pdf-lib).
 - `config.js` – **ID de cliente de Google** (rellenar al configurar).
 - `dev/test.html` – página de prueba del recorte (solo en local).

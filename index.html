@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Etiquetas Rápidas</title>
-<meta name="description" content="Saca las etiquetas de envío de tus ventas desde Gmail, ordenadas y recortadas a 100×150 mm.">
+<title>Vintboss</title>
+<meta name="description" content="Etiquetas, recogidas, gastos y ventas de tus cuentas de Vinted en un solo sitio.">
 <meta name="theme-color" content="#0f766e">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Etiquetas">
+<meta name="apple-mobile-web-app-title" content="Vintboss">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -22,14 +22,16 @@
 </head>
 <body>
 <header class="top">
-  <h1>Etiquetas Rápidas</h1>
+  <h1>Vintboss</h1>
+  <button type="button" id="btn-accounts" class="acc-btn" aria-haspopup="dialog"><span id="acc-current">Cuentas</span><span aria-hidden="true">▾</span></button>
 </header>
 
 <main>
+<div id="view-etiquetas" class="view">
   <!-- Paso 1: sesión -->
   <section id="step-login" class="card">
     <h2>1. Entra con tu Gmail</h2>
-    <p class="muted">La app solo <b>lee</b> los correos de etiquetas. Todo se hace en tu móvil: tus correos no se envían a ningún sitio.</p>
+    <p class="muted">La app solo <b>lee</b> los correos de etiquetas, ventas y recogidas de Vinted. Todo se hace en tu móvil: tus correos no se envían a ningún sitio.</p>
     <button id="btn-login" class="primary">Iniciar sesión con Google</button>
     <div id="who" class="who" hidden>
       <span id="who-email"></span>
@@ -82,9 +84,122 @@
     <p id="saved-msg" class="ok small" hidden></p>
   </section>
 
+</div>
+
+<!-- Recogidas -->
+<div id="view-recogidas" class="view" hidden>
+  <section class="card">
+    <h2>Paquetes por recoger</h2>
+    <p class="muted small">Lee los avisos de <b>InPost</b> y <b>Vinted Go</b> de los últimos 30 días. Entra con cada una de tus cuentas y se juntan todas aquí.</p>
+    <div id="pick-who" class="who" hidden><span id="pick-email"></span><button type="button" id="btn-pick-switch" class="link">Cambiar de cuenta</button></div>
+    <button type="button" id="btn-read-picks" class="primary">Buscar paquetes</button>
+    <p id="pick-msg" class="ok small" role="status"></p>
+    <p id="pick-warn" class="warn" hidden></p>
+    <p id="pick-count" class="small"></p>
+  </section>
+  <div id="pick-list"></div>
+  <section id="pick-done" class="card" hidden>
+    <h2>Ya recogidos</h2>
+    <div id="pick-done-list"></div>
+  </section>
+</div>
+
+<!-- Gastos -->
+<div id="view-gastos" class="view" hidden>
+  <section class="card">
+    <h2 class="split"><span>Lotes</span><span id="lot-total"></span></h2>
+    <div class="two">
+      <label class="field"><span>Cuánto costó (€)</span><input type="text" inputmode="decimal" id="lot-amount" placeholder="300" autocomplete="off"></label>
+      <label class="field"><span>Fecha</span><input type="date" id="lot-date"></label>
+    </div>
+    <label class="field"><span>Qué lleva (opcional)</span><input type="text" id="lot-note" maxlength="120" placeholder="Vaqueros Levi’s, chaquetas de piel…" autocomplete="off"></label>
+    <button type="button" id="btn-add-lot" class="primary">Añadir lote</button>
+    <div id="lot-list" class="list"></div>
+  </section>
+  <section class="card">
+    <h2 class="split"><span>Material</span><span id="mat-total"></span></h2>
+    <label class="field"><span>Qué es</span><input type="text" id="mat-kind" list="mat-used" maxlength="80" placeholder="Bolsas, celo, impresora…" autocomplete="off"></label>
+    <datalist id="mat-used"></datalist>
+    <div class="two">
+      <label class="field"><span>Cuánto costó (€)</span><input type="text" inputmode="decimal" id="mat-amount" placeholder="12,50" autocomplete="off"></label>
+      <label class="field"><span>Fecha</span><input type="date" id="mat-date"></label>
+    </div>
+    <button type="button" id="btn-add-mat" class="primary">Añadir material</button>
+    <div id="mat-list" class="list"></div>
+  </section>
+</div>
+
+<!-- Ventas -->
+<div id="view-ventas" class="view" hidden>
+  <section class="card">
+    <h2>Leer ventas de Gmail</h2>
+    <p class="muted small">Suma las ventas <b>completadas</b>, cuando Vinted te pasa el dinero al saldo. No repite ninguna. Se leen solas al iniciar sesión.</p>
+    <div id="sales-who" class="who" hidden><span id="sales-email"></span><button type="button" id="btn-switch" class="link">Cambiar de cuenta</button></div>
+    <label class="field"><span>Desde</span><input type="date" id="sales-since"></label>
+    <button type="button" id="btn-read-sales" class="primary">Leer ventas</button>
+    <p id="sales-msg" class="ok small" role="status"></p>
+  </section>
+  <section class="card">
+    <h2>Apuntar a mano</h2>
+    <div class="two">
+      <label class="field"><span>Importe (€)</span><input type="text" inputmode="decimal" id="sale-amount" placeholder="29" autocomplete="off"></label>
+      <label class="field"><span>Fecha</span><input type="date" id="sale-date"></label>
+    </div>
+    <label class="field"><span>Cuenta (opcional)</span><input type="text" id="sale-account" list="accounts" autocapitalize="none" autocomplete="off"></label>
+    <datalist id="accounts"></datalist>
+    <button type="button" id="btn-add-sale" class="secondary">Añadir venta</button>
+  </section>
+  <section class="card">
+    <h2 class="split"><span>Ventas (<span id="sale-count"></span>)</span><span id="sale-total"></span></h2>
+    <div id="sale-list" class="list"></div>
+    <p id="sale-more" class="muted small" hidden>Se ven las 100 últimas. El total las suma todas.</p>
+  </section>
+</div>
+
+<!-- Resumen -->
+<div id="view-resumen" class="view" hidden>
+  <section class="card">
+    <label class="field"><span>Periodo</span><select id="month"></select></label>
+    <div class="line"><span>Ventas</span><b id="sum-sales"></b></div>
+    <div class="line"><span>Lotes</span><b id="sum-lots"></b></div>
+    <div class="line"><span>Material</span><b id="sum-mats"></b></div>
+    <div class="line total"><span>Beneficio</span><b id="sum-profit"></b></div>
+    <p id="sum-x" class="muted small"></p>
+  </section>
+  <section class="card"><h2>Ventas por cuenta</h2><div id="by-account"></div></section>
+  <section class="card"><h2>Mes a mes</h2><div id="by-month"></div></section>
+  <section class="card">
+    <h2>Copia de seguridad</h2>
+    <p class="muted small">Tus cuentas se guardan solo en este móvil. Si borras la app o cambias de móvil, se pierden: guarda una copia de vez en cuando.</p>
+    <button type="button" id="btn-backup" class="secondary">Guardar copia</button>
+    <button type="button" id="btn-restore" class="secondary">Recuperar copia</button>
+    <input type="file" id="restore-file" accept=".json,application/json" hidden>
+  </section>
+</div>
+
   <p id="error" class="error" role="alert" hidden></p>
 </main>
 
+<dialog id="acc-dialog" aria-labelledby="acc-title">
+  <h2 id="acc-title">Tus cuentas</h2>
+  <p class="muted small">Cada cuenta de Vinted se lee desde el Gmail donde recibe sus correos. Toca una para cambiar.</p>
+  <div id="acc-list"></div>
+  <p id="acc-msg" class="error small" role="alert"></p>
+  <button type="button" id="acc-add" class="add">+ Añadir otra cuenta</button>
+  <button type="button" id="acc-close" class="secondary">Cerrar</button>
+</dialog>
+
+<nav class="tabs" aria-label="Secciones">
+  <button type="button" data-tab="etiquetas" aria-current="page">Etiquetas</button>
+  <button type="button" data-tab="recogidas">Recogidas</button>
+  <button type="button" data-tab="gastos">Gastos</button>
+  <button type="button" data-tab="ventas">Ventas</button>
+  <button type="button" data-tab="resumen">Resumen</button>
+</nav>
+
 <script src="app.js"></script>
+<script src="acceso.js"></script>
+<script src="cuentas.js"></script>
+<script src="recogidas.js"></script>
 </body>
 </html>

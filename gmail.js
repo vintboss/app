@@ -1,47 +1,77 @@
 // Acceso de solo lectura a Gmail desde el navegador (sin servidor).
-// Expone window.Gmail = { signIn, signOut, profile, findLabels, findCancellations }.
+// Expone window.Gmail = { connect, use, signOut, busy, findLabels, findCancellations, findSales, findPickups }.
 (function () {
   const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
   const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-  let token = null, tokenExp = 0, client = null;
+  // Un permiso por cuenta, solo en memoria: volver a una cuenta ya abierta no pide entrar otra vez.
+  const tokens = new Map();
+  let current = '', renewing = null, running = 0;
 
-  function signIn() {
+  // Abre la ventana de Google. Hay que llamarla directamente desde un toque, o el móvil la bloquea.
+  function ask({ email, add } = {}) {
     return new Promise((resolve, reject) => {
       if (!window.google?.accounts?.oauth2) return reject(new Error('No se ha podido cargar el inicio de sesión de Google.'));
-      client = google.accounts.oauth2.initTokenClient({
-        client_id: window.APP_CONFIG.GOOGLE_CLIENT_ID,
-        scope: SCOPE,
+      const opts = { client_id: window.APP_CONFIG.GOOGLE_CLIENT_ID, scope: SCOPE,
         callback: (r) => {
           if (r.error) return reject(new Error(r.error_description || r.error));
-          token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000;
-          resolve();
+          resolve({ token: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 });
         },
-        error_callback: (e) => reject(new Error(e.message || e.type || 'Inicio de sesión cancelado')),
-      });
-      client.requestAccessToken({ prompt: '' });
+        error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'has cerrado la ventana de Google' : e.message || e.type || 'Inicio de sesión cancelado')),
+      };
+      if (email) opts.login_hint = email;
+      google.accounts.oauth2.initTokenClient(opts).requestAccessToken({ prompt: add ? 'select_account' : '' });
     });
   }
 
+  // Entra con una cuenta y devuelve su correo. Si falla, la cuenta que había sigue puesta.
+  async function connect(opts) {
+    const t = await ask(opts);
+    const r = await fetch(API + '/profile', { headers: { Authorization: 'Bearer ' + t.token } });
+    if (!r.ok) throw new Error(r.status === 403 ? 'falta el permiso para leer el correo: marca la casilla al entrar' : 'Gmail respondió ' + r.status);
+    const email = (await r.json()).emailAddress;
+    // Con una lectura en marcha solo vale la misma cuenta.
+    if (running && current && email !== current) throw new Error('has entrado con otra cuenta mientras se leía ' + current + '. Prueba otra vez');
+    tokens.set(email, t); current = email;
+    return email;
+  }
+
+  // Pasa a una cuenta ya abierta. false si hay que volver a entrar.
+  function use(email) {
+    const t = tokens.get(email);
+    if (!t || Date.now() > t.exp) return false;
+    current = email; return true;
+  }
+
+  // Cierra solo la cuenta actual.
   function signOut() {
-    if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {});
-    token = null; tokenExp = 0;
+    const t = tokens.get(current);
+    if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t.token, () => {});
+    tokens.delete(current); current = '';
+  }
+
+  // Permiso caducado a medias: se renueva y se comprueba que sigue siendo la misma cuenta.
+  function renew() {
+    renewing = renewing || connect({ email: current }).finally(() => { renewing = null; });
+    return renewing;
   }
 
   async function api(path, params) {
-    if (!token || Date.now() > tokenExp) await signIn();
+    const live = () => { const t = tokens.get(current); return t && Date.now() < t.exp ? t.token : null; };
+    if (!live()) await renew();
     const url = new URL(API + path);
     if (params) for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
     for (let attempt = 0; attempt < 4; attempt++) {
-      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + live() } });
       if (r.ok) return r.json();
-      if (r.status === 401 && attempt === 0) { await signIn(); continue; }
+      if (r.status === 401 && attempt === 0) { await renew(); continue; }
       if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 800 * (attempt + 1))); continue; }
       throw new Error('Gmail respondió ' + r.status);
     }
     throw new Error('Gmail no responde, prueba otra vez en un minuto.');
   }
 
-  const profile = () => api('/profile');
+  // Mientras se lee una cuenta no se puede cambiar a otra: nunca se mezclan sus correos.
+  const guard = (fn) => async (...a) => { running++; try { return await fn(...a); } finally { running--; } };
 
   async function listIds(q) {
     const ids = [];
@@ -125,5 +155,111 @@
     return msgs.filter(c => c.date >= since);
   }
 
-  window.Gmail = { signIn, signOut, profile, findLabels, findCancellations };
+  // Lee un correo "La transacción se ha completado". null si no es una venta cobrada.
+  function parseSale(t) {
+    const tx = (t.match(/N\.º de transacción:\s*#(\d+)/) || [])[1];
+    const amount = (t.match(/Transferencia a tu saldo Vinted:\s*(\d[\d.]*,\d{2})\s*€/) || [])[1];
+    if (!tx || !amount) return null;
+    const f = t.match(/Fecha:\s*(\d{1,2})\/(\d{1,2})\/(\d{4}),\s*(\d{1,2}):(\d{2})/);
+    return {
+      tx, cents: parseInt(amount.replace(/[.,]/g, ''), 10),
+      account: ((t.match(/([\w.\-]+), se ha completado la transacción/) || [])[1] || '').toLowerCase(),
+      title: (t.match(/El pedido de\s*[“"]([\s\S]+?)[”"]\s*ha finalizado/) || [])[1]?.trim() || '',
+      date: f ? new Date(+f[3], f[2] - 1, +f[1], +f[4], +f[5]).getTime() : null,
+    };
+  }
+
+  // Ventas cobradas desde `since`: { sales:[{tx, cents, account, title, date}], bad:[{date}] }
+  async function findSales(since, onProgress) {
+    const ids = await listIds(`subject:"La transacción se ha completado" ${afterQ(since)}`);
+    const sales = [], bad = [];
+    await pool(ids, 4, async (id) => {
+      const m = await api('/messages/' + id, { format: 'full' });
+      const date = Number(m.internalDate);
+      if (date < since) return;
+      const s = parseSale(bodyText(m));
+      if (s && s.cents > 0) sales.push({ ...s, date: s.date || date }); else bad.push({ date });
+    }, onProgress);
+    return { sales, bad };
+  }
+
+  // Texto del correo línea a línea (cada etiqueta HTML separa), para leer los avisos de recogida.
+  function bodyLines(msg, comments) {
+    let html = '', plain = '';
+    walk(msg.payload, p => {
+      if (!p.body?.data) return;
+      if (p.mimeType === 'text/html') html += b64urlToText(p.body.data);
+      else if (p.mimeType === 'text/plain') plain += b64urlToText(p.body.data);
+    });
+    let t = plain;
+    if (html) {
+      t = html.replace(comments ? /<!--|-->/g : /<!--[\s\S]*?-->/g, '\n').replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '\n');
+      t = new DOMParser().parseFromString('<textarea>' + t.replace(/</g, '&lt;') + '</textarea>', 'text/html').querySelector('textarea').value;
+    }
+    // Tildes siempre en la misma forma, para que los textos buscados coincidan.
+    return t.normalize('NFC').replace(/[\u00ad\u034f\u200b-\u200f\u2007\ufeff]/g, '').split('\n').map(s => s.replace(/[\s\u00a0]+/g, ' ').trim()).filter(Boolean);
+  }
+
+  const isoDay = (ms) => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
+  // Lee un aviso de InPost o Vinted Go. null si no se entiende.
+  // { carrier, num, back } si lo han devuelto; si no, { carrier, num, code, shop, addr, due, item, hours, lost }.
+  function parsePickup(L, date, hidden = L) {
+    const all = L.join(' ');
+    const after = (re) => { const i = L.findIndex(s => re.test(s)); return i < 0 ? [] : L.slice(i + 1); };
+    const until = (arr, re) => { const i = arr.findIndex(s => re.test(s)); return i < 0 ? [] : arr.slice(0, i); };
+
+    if (/N\.º de seguimiento/.test(all) && /Vinted Go/.test(all)) {
+      const num = (all.match(/N\.º de seguimiento:?\s*([A-Z0-9]{8,})/) || [])[1];
+      const dir = until(after(/^Dirección$/), /^Detalles del pedido$/).filter(s => !/ de Vinted Go$/i.test(s));
+      const due = all.match(/Recoger antes del\s*(\d{2})\/(\d{2})\/(\d{4})/);
+      if (!num || dir.length < 2) return null;
+      const hours = until(after(/^Horario de apertura$/), /^(Código de recogida|N\.º de seguimiento:?|¿Necesitas ayuda\?)$/);
+      return {
+        carrier: 'Vinted Go', num, back: false,
+        code: (all.match(/Código de recogida\b.{0,90}?\b(\d{4,8})\b/) || [])[1] || '',
+        shop: dir[0], addr: dir.slice(1).join(', '),
+        due: due ? `${due[3]}-${due[2]}-${due[1]}` : '',
+        item: after(/^Detalles del pedido$/)[0] || '',
+        hours: hours.join(' ').replace(/ (?=(Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo))/g, ' · '),
+        lost: /ya no podrás reclamar/.test(all),
+      };
+    }
+    if (/InPost/i.test(all)) {
+      const num = (all.match(/(?:paquete|pedido)\s*(?:n\.\s*[°º]\s*)?(\d{6,})/i) || [])[1];
+      if (!num) return null;
+      if (/devuelto a origen/i.test(all)) return { carrier: 'InPost', num, back: true };
+      const dir = until(after(/esperando en:$/i), /^(Información|INFORMACIÓN)/);
+      if (dir.length < 2) return null;
+      // Los días que quedan solo vienen en una parte oculta del correo, y son aproximados.
+      const last = /Hoy es el último día/i.test(all), n = last ? '0' : (hidden.join(' ').match(/(?:Te quedan|Dispones de)\s*(\d{1,2})\s*días?/i) || [])[1];
+      let due = '';
+      if (n != null) { const d = new Date(date); due = isoDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + +n).getTime()); }
+      return {
+        carrier: 'InPost', num, back: false, code: (all.match(/código:\s*(\d{4,8})\b/i) || all.match(/Código de recogida:?\s*(\d{4,8})\b/i) || [])[1] || '',
+        shop: dir[0], addr: dir.slice(1).join(', '), due, approx: !!due && !last, item: '', hours: '', lost: false,
+      };
+    }
+    return null;
+  }
+
+  // Avisos de recogida desde `since`: { picks:[{...parsePickup, date}], bad:[{date, subject}] }
+  async function findPickups(since, onProgress) {
+    const q = ['recoger tu paquete', 'recoge tu paquete', 'paquete te está esperando', 'paquete se ha devuelto'].map(s => `subject:"${s}"`).join(' ');
+    const ids = await listIds(`{${q}} ${afterQ(since)}`);
+    const picks = [], bad = [];
+    await pool(ids, 4, async (id) => {
+      const m = await api('/messages/' + id, { format: 'full' });
+      const date = Number(m.internalDate);
+      if (date < since) return;
+      const p = parsePickup(bodyLines(m), date, bodyLines(m, true));
+      if (p) picks.push({ ...p, date }); else bad.push({ date, subject: header(m, 'subject') });
+    }, onProgress);
+    return { picks, bad };
+  }
+
+  window.Gmail = {
+    connect, use, signOut, parseSale, parsePickup, get busy() { return running > 0; },
+    findLabels: guard(findLabels), findCancellations: guard(findCancellations), findSales: guard(findSales), findPickups: guard(findPickups),
+  };
 })();
