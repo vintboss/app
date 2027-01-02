@@ -28,6 +28,7 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 const wordRe = (w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'iu');
 
 function show(id, on = true) { $(id).hidden = !on; }
+document.addEventListener('gmail-espera', (e) => show('wait-note', e.detail));
 function error(msg) { $('error').textContent = msg || ''; show('error', !!msg); if (msg) $('error').scrollIntoView({ block: 'center' }); }
 function progress(text, frac) {
   show('progress', text != null);

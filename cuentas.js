@@ -154,15 +154,21 @@
     $('btn-read-sales').disabled = true;
     try {
       $('sales-msg').textContent = 'Buscando ventas…';
-      const r = await Gmail.findSales(since, (d, n) => { $('sales-msg').textContent = `Leyendo ventas… ${d} de ${n}`; });
+      const known = new Set([...data.sales.map(s => s.tx), ...data.ignored]);
+      const r = await Gmail.findSales(since, (d, n) => { $('sales-msg').textContent = `Leyendo ventas… ${d} de ${n}` + (n > 150 ? '. Son muchas: puede tardar unos minutos, no cierres la app.' : ''); }, known);
       const added = addMailSales(r.sales);
       Acceso.learn(email, r.sales.map(s => s.account));
       if (!r.bad.length) data.sync[email] = started;
       const ok = save();
       render();
-      $('sales-msg').textContent = ok ? `${added} venta(s) nueva(s) de ${email}. ${r.sales.length - added} ya estaban.` : '';
+      $('sales-msg').textContent = ok ? `${added} venta(s) nueva(s) de ${email}. ${r.had + r.sales.length - added} ya estaban.` : '';
       if (r.bad.length) error(`${r.bad.length} correo(s) de venta no se han podido leer y NO están sumados: ` + r.bad.slice(0, 5).map(b => fmtDate(b.date)).join(', ') + (r.bad.length > 5 ? '…' : '') + '. Apúntalos a mano.');
-    } catch (e) { $('sales-msg').textContent = ''; error('Error al leer las ventas: ' + e.message); }
+    } catch (e) {
+      // Lo que ya se había leído se guarda: al repetir, sigue por donde iba.
+      const kept = addMailSales(e.sales || []);
+      if (kept) { Acceso.learn(email, e.sales.map(s => s.account)); save(); render(); }
+      $('sales-msg').textContent = ''; error('Error al leer las ventas: ' + e.message + (kept ? `. He guardado las ${kept} que ya había leído; pulsa «Leer ventas» para seguir.` : ''));
+    }
     finally { $('btn-read-sales').disabled = false; }
   }
   $('btn-add-sale').onclick = () => {

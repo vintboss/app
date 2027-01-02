@@ -23,28 +23,52 @@
     });
   }
 
-  // El motivo que da Google, para poder saber qué pasa.
-  async function failure(r) {
-    const e = (await r.json().catch(() => ({}))).error || {};
-    const why = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ').slice(0, 300);
-    return new Error(`Gmail respondió ${r.status}${why ? ' (' + why + ')' : ''}`);
+  // ---------- ritmo ----------
+  // Google deja gastar 6.000 puntos por minuto y cuenta; si se pasa, responde 403 y los fallos también gastan.
+  const BUDGET = 5400, MIN = 60000, sleep = (ms) => new Promise(s => setTimeout(s, ms));
+  let spent = [], waiting = 0;
+  const paused = new Map(); // por cuenta: el límite de una no frena a otra
+  async function wait(ms, note) {
+    if (note && !waiting++) document.dispatchEvent(new CustomEvent('gmail-espera', { detail: true }));
+    await sleep(ms);
+    if (note && !--waiting) document.dispatchEvent(new CustomEvent('gmail-espera', { detail: false }));
+  }
+  async function turn(cost, who) {
+    for (;;) {
+      const now = Date.now();
+      spent = spent.filter(x => now - x.t < MIN);
+      const until0 = paused.get(who) || 0, mine = spent.filter(x => x.who === who);
+      if (now < until0) { await wait(until0 - now + 50, true); continue; }
+      let over = mine.reduce((a, x) => a + x.c, 0) + cost - BUDGET, until = 0;
+      for (const x of mine) { if (over <= 0) break; over -= x.c; until = x.t + MIN; }
+      if (!until) break;
+      await wait(until - now + 50, true);
+    }
+    spent.push({ t: Date.now(), c: cost, who });
+  }
+
+  // Una petición a Gmail, al ritmo permitido y reintentando lo que es pasajero.
+  async function request(url, token, cost, onExpired) {
+    for (let fails = 0, limits = 0, expired = false; ;) {
+      const who = token();
+      await turn(cost, who);
+      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token() } });
+      if (r.ok) return r.json();
+      if (r.status === 401 && onExpired && !expired) { expired = true; await onExpired(); continue; }
+      const e = (await r.json().catch(() => ({}))).error || {}, reason = e.errors?.[0]?.reason || e.status || '';
+      // Demasiadas peticiones: paran todas a la vez hasta que Google vuelva a dejar.
+      if ((r.status === 429 || /rateLimit|RESOURCE_EXHAUSTED/i.test(reason)) && limits++ < 6) { paused.set(who, Date.now() + 20000); continue; }
+      if ((r.status === 403 || r.status >= 500) && fails < 3) { await sleep(1000 * 2 ** fails++); continue; }
+      const why = [reason, e.message].filter(Boolean).join(': ').slice(0, 300);
+      throw new Error(`Gmail respondió ${r.status}${why ? ' (' + why + ')' : ''}`);
+    }
   }
 
   // Entra con una cuenta y devuelve su correo. Si falla, la cuenta que había sigue puesta.
   async function connect(opts) {
     const t = await ask(opts);
     if (t.noScope) throw new Error('Google no ha dado permiso para leer el correo. Prueba otra vez desde «Añadir otra cuenta» y toca Continuar en todas las pantallas');
-    let r;
-    // Un permiso recién dado puede tardar unos segundos en valer.
-    for (let i = 0; i < 4; i++) {
-      r = await fetch(API + '/profile', { headers: { Authorization: 'Bearer ' + t.token } });
-      if (r.status !== 403 || i === 3) break;
-      await new Promise(s => setTimeout(s, 1500 * (i + 1)));
-    }
-    if (!r.ok) {
-      throw await failure(r);
-    }
-    const email = (await r.json()).emailAddress;
+    const email = (await request(API + '/profile', () => t.token, 1)).emailAddress;
     // Con una lectura en marcha solo vale la misma cuenta.
     if (running && current && email !== current) throw new Error('has entrado con otra cuenta mientras se leía ' + current + '. Prueba otra vez');
     tokens.set(email, t); current = email;
@@ -76,15 +100,7 @@
     if (!live()) await renew();
     const url = new URL(API + path);
     if (params) for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + live() } });
-      if (r.ok) return r.json();
-      if (r.status === 401 && attempt === 0) { await renew(); continue; }
-      // 403: permiso recién dado que aún no vale en todos los servidores de Google, o demasiadas peticiones seguidas.
-      if ((r.status === 403 || r.status === 429 || r.status >= 500) && attempt < 4) { await new Promise(s => setTimeout(s, 1000 * 2 ** attempt)); continue; }
-      throw await failure(r);
-    }
-    throw new Error('Gmail no responde, prueba otra vez en un minuto.');
+    return request(url, live, path === '/messages' ? 5 : path.includes('/attachments/') ? 20 : params?.format === 'full' ? 60 : 20, renew);
   }
 
   // Mientras se lee una cuenta no se puede cambiar a otra: nunca se mezclan sus correos.
@@ -97,7 +113,7 @@
       const r = await api('/messages', { q, maxResults: 100, pageToken });
       (r.messages || []).forEach(m => ids.push(m.id));
       pageToken = r.nextPageToken;
-    } while (pageToken && ids.length < 1000);
+    } while (pageToken && ids.length < 5000);
     return ids;
   }
 
@@ -125,10 +141,15 @@
   }
 
   async function pool(items, n, fn, onProgress) {
-    const out = new Array(items.length); let i = 0, done = 0;
+    const out = new Array(items.length); let i = 0, done = 0, failed = null;
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-      while (i < items.length) { const k = i++; out[k] = await fn(items[k]); onProgress && onProgress(++done, items.length); }
+      while (i < items.length && !failed) {
+        const k = i++;
+        try { out[k] = await fn(items[k]); onProgress && onProgress(++done, items.length); } catch (e) { failed = failed || e; }
+      }
     }));
+    // Se falla cuando ya han parado todas: no queda ninguna lectura suelta.
+    if (failed) throw failed;
     return out;
   }
 
@@ -179,19 +200,27 @@
     return { account: r[1].toLowerCase(), buyer: r[2], title: r[3].replace(/^\d+ (?=Lote de \d+ artículos)/, ''), cents: parseInt(r[4].replace(/[.,]/g, ''), 10) };
   }
 
-  // Ventas pagadas desde `since`: { sales:[{tx, cents, account, buyer, title, date}], bad:[{date}] }
-  async function findSales(since, onProgress) {
-    const ids = await listIds(`subject:"Has vendido un artículo en Vinted" ${afterQ(since)}`);
-    const sales = [], bad = [];
-    await pool(ids, 4, async (id) => {
-      const m = await api('/messages/' + id, { format: 'full' });
+  const plainText = (s) => new DOMParser().parseFromString(s || '', 'text/html').documentElement.textContent;
+
+  // Ventas pagadas desde `since`, sin volver a abrir las ya guardadas: { sales:[{tx, cents, account, buyer, title, date}], bad:[{date}], had }
+  // Si se corta a medias, el error lleva en `sales` lo que ya se había leído.
+  async function findSales(since, onProgress, known = new Set()) {
+    const all = await listIds(`subject:"Has vendido un artículo en Vinted" ${afterQ(since)}`);
+    const ids = all.filter(id => !known.has('m:' + id)), sales = [], bad = [];
+    let noSnippet = 0;
+    const one = async (id) => {
+      // El resumen del correo ya suele traer la venta entera y cuesta tres veces menos que abrirlo.
+      let m = null, s = null;
+      if (noSnippet < 3) { m = await api('/messages/' + id, { format: 'metadata' }); s = parseSale(plainText(m.snippet)); noSnippet = s ? 0 : noSnippet + 1; }
+      if (!s) m = await api('/messages/' + id, { format: 'full' });
       const date = Number(m.internalDate);
       if (date < since || !/Has vendido un artículo/i.test(header(m, 'subject').normalize('NFC'))) return;
-      const s = parseSale(bodyLines(m).join(' '));
+      if (!s) s = parseSale(bodyLines(m).join(' '));
       // Este correo no trae número de transacción: se identifica por el propio correo.
       if (s && s.cents > 0) sales.push({ ...s, tx: 'm:' + id, date }); else bad.push({ date });
-    }, onProgress);
-    return { sales, bad };
+    };
+    try { await pool(ids, 4, one, onProgress); } catch (e) { e.sales = sales; throw e; }
+    return { sales, bad, had: all.length - ids.length };
   }
 
   // Texto del correo línea a línea (cada etiqueta HTML separa), para leer los avisos de recogida.
