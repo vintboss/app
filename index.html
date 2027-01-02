@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vintboss</title>
+<meta name="version" content="ba12d21cfabf">
 <meta name="description" content="Etiquetas, recogidas, gastos y ventas de tus cuentas de Vinted en un solo sitio.">
 <meta name="theme-color" content="#0f766e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,13 +20,13 @@
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
 })();
 </script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=ba12d21cfabf">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
-<script src="config.js"></script>
-<script src="crop.js"></script>
-<script src="gmail.js"></script>
+<script src="config.js?v=ba12d21cfabf"></script>
+<script src="crop.js?v=ba12d21cfabf"></script>
+<script src="gmail.js?v=ba12d21cfabf"></script>
 </head>
 <body>
 <header class="top">
@@ -37,6 +38,7 @@
   <button type="button" id="btn-accounts" class="acc-btn" aria-haspopup="dialog"><span id="acc-current">Cuentas</span><span aria-hidden="true">▾</span></button>
 </header>
 <p id="wait-note" class="wait-note" role="status" hidden>Google pide ir más despacio. Sigo solo en unos segundos: no cierres la app.</p>
+<p id="update-note" class="wait-note update" role="status" hidden><span>Hay una versión nueva de Vintboss.</span><button type="button" id="btn-update">Actualizar</button></p>
 
 <main>
 <div id="view-etiquetas" class="view">
@@ -225,9 +227,10 @@
   <button type="button" data-tab="resumen">Resumen</button>
 </nav>
 
-<script src="app.js"></script>
-<script src="acceso.js"></script>
-<script src="cuentas.js"></script>
-<script src="recogidas.js"></script>
+<script src="app.js?v=ba12d21cfabf"></script>
+<script src="acceso.js?v=ba12d21cfabf"></script>
+<script src="cuentas.js?v=ba12d21cfabf"></script>
+<script src="recogidas.js?v=ba12d21cfabf"></script>
+<script src="actualizar.js?v=ba12d21cfabf"></script>
 </body>
 </html>

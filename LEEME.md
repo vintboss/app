@@ -34,6 +34,7 @@ en icloud.com → Mail → Ajustes → **Reglas** crea una regla:
 - `acceso.js` – cuentas de Gmail guardadas (cambiar, añadir, quitar).
 - `cuentas.js` – gastos, ventas y resumen.
 - `recogidas.js` – paquetes por recoger.
+- `actualizar.js` – al abrir, mira `version.json` y se actualiza sola si hay versión nueva. Sube siempre `index.html` y `version.json` con cada cambio.
 - `crop.js` – recorte de etiquetas (pdf.js + pdf-lib).
 - `config.js` – **ID de cliente de Google** (rellenar al configurar).
 - `dev/test.html` – página de prueba del recorte (solo en local).
