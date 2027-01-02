@@ -1,4 +1,4 @@
-// Paquetes por recoger (InPost y Vinted Go) de todas las cuentas, agrupados por tienda.
+// Paquetes por recoger (InPost, Vinted Go, SEUR, Correos y otras) de todas las cuentas, agrupados por tienda.
 // Se guarda solo en este móvil (localStorage). Los correos no dicen si ya lo has recogido: lo marca cada uno.
 (function () {
   const KEY = 'recogidas', DAY = 864e5;
@@ -14,7 +14,7 @@
     if (isObj(d)) for (const [id, p] of Object.entries(d)) {
       if (!isObj(p)) continue;
       out[id] = {
-        carrier: str(p.carrier), num: str(p.num), code: str(p.code), shop: str(p.shop), addr: str(p.addr),
+        carrier: str(p.carrier), num: str(p.num), code: str(p.code), how: str(p.how), shop: str(p.shop), addr: str(p.addr),
         item: str(p.item), hours: str(p.hours), lost: p.lost === true, approx: p.approx === true, due: okDay(p.due) ? p.due : '',
         email: str(p.email), seen: num(p.seen), back: num(p.back), done: num(p.done),
       };
@@ -34,13 +34,17 @@
     const before = new Set(Object.keys(data).filter(id => visible(data[id])));
     for (const m of [...list].sort((a, b) => a.date - b.date)) {
       const id = m.carrier + ':' + m.num, old = data[id];
+      if (m.got) { // la empresa avisa de que ya está recogido
+        if (old?.shop && !old.back) { if (!old.done) old.done = m.date; } else data[id] = { carrier: m.carrier, num: m.num, email, ...old, back: m.date, seen: Math.max(m.date, old?.seen || 0) };
+        continue;
+      }
       if (m.back) {
         data[id] = { carrier: m.carrier, num: m.num, email, ...old, back: m.date, seen: Math.max(m.date, old?.seen || 0) };
         continue;
       }
       if (old && old.seen >= m.date) { if (!old.shop) data[id] = { ...m, email, ...old, shop: m.shop, addr: m.addr, code: m.code }; continue; }
-      data[id] = { ...old, carrier: m.carrier, num: m.num, code: m.code || old?.code || '', shop: m.shop, addr: m.addr,
-        item: m.item || old?.item || '', hours: m.hours || old?.hours || '', lost: m.lost, due: m.due || old?.due || '', approx: m.due ? !!m.approx : !!old?.approx, email, seen: m.date, back: 0, done: old?.done || 0 };
+      data[id] = { ...old, carrier: m.carrier, num: m.num, code: m.code || (m.fresh ? '' : old?.code) || '', how: m.how || '', shop: m.shop, addr: m.addr,
+        item: m.item || old?.item || '', hours: m.hours || old?.hours || '', lost: m.lost, due: m.due || (m.fresh ? '' : old?.due) || '', approx: m.due ? !!m.approx : !!old?.approx, email, seen: m.date, back: 0, done: old?.done || 0 };
     }
     const limit = Date.now() - 90 * DAY;
     for (const id of Object.keys(data)) if (data[id].seen < limit) delete data[id];
@@ -57,7 +61,7 @@
 
   function when(p) {
     const n = left(p), d = p.due.slice(5).split('-').reverse().join('/');
-    if (n === null) return ['Mira el plazo en el correo', ''];
+    if (n === null) return ['El aviso no dice el plazo: ve cuanto antes', 'soon'];
     if (n < 0) return [`El plazo acabó el ${d}: pregunta si aún lo tienen`, 'late'];
     if (n === 0) return ['Hoy es el último día', 'late'];
     const q = n === 1 ? 'Queda 1 día' : `Quedan ${n} días`;
@@ -67,7 +71,7 @@
   function card(id, p) {
     const el = document.createElement('div'); el.className = 'pick';
     const [txt, cls] = when(p);
-    el.innerHTML = `<div class="pick-top"><span class="code">${escapeHtml(p.code || 'Código en el correo')}</span><button type="button" class="got">Ya lo tengo</button></div>
+    el.innerHTML = `<div class="pick-top"><span class="code${p.code ? '' : ' txt'}">${escapeHtml(p.code || p.how || 'Código en el correo')}</span><button type="button" class="got">Ya lo tengo</button></div>
       <p class="due ${cls}">${escapeHtml(txt)}</p>
       ${p.item ? `<p class="pick-item">${escapeHtml(p.item)}</p>` : ''}
       ${p.lost && cls !== 'late' ? '<p class="due soon">Si no lo recoges a tiempo, lo pierdes.</p>' : ''}

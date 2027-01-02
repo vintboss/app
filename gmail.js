@@ -242,10 +242,72 @@
 
   const isoDay = (ms) => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
-  // Lee un aviso de InPost o Vinted Go. null si no se entiende.
+  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const ymd = (y, m, d) => (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '');
+  function spanishDay(s) { // "25/11/2026" o "25 de noviembre de 2026"
+    let m = s.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\b/); if (m) return ymd(m[3], m[2], m[1]);
+    m = s.match(/\b(\d{1,2}) de ([a-z]+) (?:de|del) (\d{4})\b/i); return m && MONTHS.includes(m[2].toLowerCase()) ? ymd(m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, m[1]) : '';
+  }
+  const numberLast = (s) => s.replace(/^(\d{1,4}[A-Za-z]?),? (?!DE |de )(.+)$/, '$2, $1'); // SEUR escribe "6 GABRIEL CISCAR"
+  const OTHERS = [['GLS', /\bgls\b/i], ['DHL', /\bdhl\b/i], ['Mondial Relay', /mondial ?relay/i], ['UPS', /\bups\b/i], ['Celeritas', /celeritas/i], ['CTT Express', /\bctt\b/i], ['Nacex', /nacex/i], ['MRW', /\bmrw\b/i], ['Tipsa', /tipsa/i], ['Paack', /paack/i], ['Chronopost', /chronopost/i], ['DPD', /\bdpd\b/i]];
+
+  // SEUR, Correos y las demás. undefined si no es de ninguna; { skip } si es suyo pero no es un paquete por recoger.
+  function parseOther(L, from) {
+    const all = L.join(' '), end = (re) => L.findIndex(s => re.test(s));
+    if (/SEUR/.test(all) && /pickup/i.test(from + all) && !/^.*correos/i.test(from)) {
+      const num = (all.match(/env[ií]o\b.{0,12}?(?:n\s*[°º]\s*)?(\d{10,})/i) || [])[1];
+      if (!num) return null;
+      if (/ha sido recogido por el destinatario/i.test(all)) return { carrier: 'SEUR', num, got: true };
+      if (/devuelto al remitente|ha sido devuelto/i.test(all)) return { carrier: 'SEUR', num, back: true };
+      if (!/disponible para su recogida/i.test(all)) return { skip: true };
+      const a = end(/^A:$/), h = end(/^Horario de apertura$/), dir = a >= 0 ? L.slice(a + 1, h > a ? h : a + 4) : [];
+      if (dir.length < 2) return null;
+      const e = end(/^Síguenos/), lk = L.findIndex(s => /este código en el teclado/i.test(s));
+      return {
+        carrier: 'SEUR', num, back: false, code: lk >= 0 ? (L.slice(lk, lk + 3).join(' ').match(/\b(\d{4,10})\b/) || [])[1] || '' : '', how: 'Enseña el QR del correo',
+        shop: dir[0], addr: dir.slice(1).map(numberLast).join(', '), due: spanishDay((all.match(/hasta el próximo(.{5,50})/i) || [])[1] || ''),
+        item: '', hours: h >= 0 && e > h ? L.slice(h + 1, e).join(' ').replace(/ (?=(sábado|domingo|martes|miércoles|jueves|viernes)\b)(?<!-\s)/gi, ' · ') : '', lost: false,
+      };
+    }
+    if (/Citypaq|en la oficina de Correos|Gracias por confiar en Correos/i.test(all)) {
+      const num = (all.match(/\b([A-Z]{2}[A-Z0-9]{9,}[A-Z])\b/) || [])[1];
+      if (!num) return /recoger|te espera/i.test(all.slice(0, 600)) ? null : { skip: true };
+      if (/paquete ha sido devuelto|ha sido devuelto al remitente/i.test(all)) return { carrier: 'Correos', num, back: true };
+      if (/hemos entregado tu envío/i.test(all)) return { carrier: 'Correos', num, got: true };
+      const pin = end(/^PIN Apertura/i);
+      if (/listo para recoger en la taquilla/i.test(all)) {
+        const code = pin >= 0 ? (L.slice(pin, pin + 2).join(' ').match(/\b(\d{4,10})\b/) || [])[1] || '' : '', h = end(/^HORARIO:?$/i), e = end(/^Para más información/i);
+        const dir = pin >= 0 && h > pin ? L.slice(pin + 2, h) : [], street = dir.findIndex(s => /^\d{5} /.test(s));
+        if (dir.length < 2) return null;
+        return { carrier: 'Correos', num, back: false, code, shop: 'Taquilla ' + dir[0].replace(/ - [A-Z0-9]{6,}$/, ''), addr: dir.slice(1, street > 0 ? street + 1 : 3).join(', '),
+          due: spanishDay((all.match(/hasta el(.{5,40})/i) || [])[1] || ''), item: '', hours: h >= 0 && e > h ? L.slice(h + 1, e).join(' · ') : '', lost: false };
+      }
+      const office = all.match(/te espera en la oficina de Correos (.+?) situada en (.+?)\. Si no/i);
+      if (office) {
+        const who = (all.match(/procedente de (.+?) te espera/i) || [])[1];
+        return { carrier: 'Correos', num, back: false, code: '', fresh: true, how: 'DNI y n.º de envío', shop: 'Oficina de Correos ' + office[1], addr: office[2].replace(/(\d)([A-ZÁÉÍÓÚÑ]{2,})/g, '$1, $2'), due: '', item: who ? 'Lo envía ' + who : '', hours: '', lost: false };
+      }
+      if (/trasladado a una oficina/i.test(all)) {
+        const i = end(/oficina de Correos:$/i), dir = i >= 0 ? L.slice(i + 1, i + 3) : [];
+        return dir.length ? { carrier: 'Correos', num, back: false, code: '', fresh: true, how: 'Espera el aviso de la oficina', shop: 'Oficina de Correos', addr: dir.join(', '), due: '', item: '', hours: '', lost: false } : null;
+      }
+      return { skip: true };
+    }
+    // Sin correos reales de estas: solo se apunta lo que el aviso dice claro. Lo demás, en el correo.
+    const hit = OTHERS.find(([, re]) => re.test(from)); if (!hit) return undefined;
+    const ready = /(?:list[oa]|disponible|te espera|esperando|esperándote)\b.{0,90}?(?:recog|retir|punto|tienda|parcel ?shop|oficina|locker|taquilla)|(?:puedes|pasa(?:r)? a|ya puede[s]?) (?:recoger|retirar)/i;
+    const num = (all.match(/(?:env[ií]o|paquete|seguimiento|expedici[oó]n|referencia|localizador|tracking)\b[^0-9A-Z]{0,25}([A-Z]{0,4}\d[A-Z0-9]{7,})\b/) || all.match(/\b(\d{10,})\b/) || [])[1];
+    if (num && /devuelto al remitente|devuelto a origen/i.test(all) && !/si no .{0,60}devuel/i.test(all)) return { carrier: hit[0], num, back: true };
+    if (!ready.test(all.slice(0, 3000))) return { skip: true };
+    return { carrier: hit[0], num: num || '', back: false, code: (all.match(/(?:c[oó]digo|PIN)(?: de (?:recogida|apertura|entrega))?\s*(?:es)?\s*:?\s*(\d{4,8})\b/i) || [])[1] || '', how: 'Código en el correo',
+      shop: hit[0] + ': dirección en el correo', addr: '', due: spanishDay((all.match(/(?:hasta el|antes del)(.{5,45})/i) || [])[1] || ''), item: '', hours: '', lost: false };
+  }
+
+  // Lee un aviso de recogida. null si no se entiende.
   // { carrier, num, back } si lo han devuelto; si no, { carrier, num, code, shop, addr, due, item, hours, lost }.
-  function parsePickup(L, date, hidden = L) {
-    const all = L.join(' ');
+  function parsePickup(L, date, hidden = L, from = '') {
+    const all = L.join(' '), other = /vinted|inpost/i.test(from.replace(/^.*</, '')) ? undefined : parseOther(L, from);
+    if (other !== undefined) return other;
     const after = (re) => { const i = L.findIndex(s => re.test(s)); return i < 0 ? [] : L.slice(i + 1); };
     const until = (arr, re) => { const i = arr.findIndex(s => re.test(s)); return i < 0 ? [] : arr.slice(0, i); };
 
@@ -286,20 +348,24 @@
   // Avisos de recogida desde `since`: { picks:[{...parsePickup, date}], bad:[{date, subject}] }
   async function findPickups(since, onProgress) {
     const q = ['recoger tu paquete', 'recoge tu paquete', 'paquete te está esperando', 'paquete se ha devuelto'].map(s => `subject:"${s}"`).join(' ');
-    const ids = await listIds(`{${q}} ${afterQ(since)}`);
+    const more = 'subject:"punto Pickup" subject:"envío ha sido recogido" subject:Citypaq subject:"sobre su envío"';
+    const rest = 'from:(gls OR dhl OR dpd OR mondialrelay OR ups OR celeritas OR ctt OR nacex OR mrw OR tipsa OR paack OR chronopost) {recoger recogida retirar parcelshop}';
+    const ids = [...new Set([...await listIds(`{${q} ${more}} ${afterQ(since)}`), ...await listIds(`${rest} ${afterQ(since)}`)])];
     const picks = [], bad = [];
     await pool(ids, 4, async (id) => {
       const m = await api('/messages/' + id, { format: 'full' });
       const date = Number(m.internalDate);
       if (date < since) return;
-      const p = parsePickup(bodyLines(m), date, bodyLines(m, true));
+      const p = parsePickup(bodyLines(m), date, bodyLines(m, true), header(m, 'from') || '');
+      if (p?.skip) return;
+      if (p && !p.num && !p.back) p.num = 'aviso ' + isoDay(date);
       if (p) picks.push({ ...p, date }); else bad.push({ date, subject: header(m, 'subject') });
     }, onProgress);
     return { picks, bad };
   }
 
   window.Gmail = {
-    connect, use, signOut, parseSale, parsePickup, get busy() { return running > 0; },
+    connect, use, signOut, parseSale, parsePickup, bodyLines, get busy() { return running > 0; },
     findLabels: guard(findLabels), findCancellations: guard(findCancellations), findSales: guard(findSales), findPickups: guard(findPickups),
   };
 })();
