@@ -2,7 +2,7 @@
 // Todo se guarda solo en este móvil (localStorage). Importes en céntimos para no arrastrar decimales.
 (function () {
   const KEY = 'cuentas';
-  const empty = () => ({ v: 1, expenses: [], sales: [], ignored: [], sync: {} });
+  const empty = () => ({ v: 2, expenses: [], sales: [], completed: [], ignored: [], sync: {} });
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
   let data, month = 'all';
@@ -13,14 +13,18 @@
   function clean(d) {
     if (!isObj(d) || !Array.isArray(d.expenses) || !Array.isArray(d.sales)) return null;
     const str = (x) => (typeof x === 'string' ? x : '');
+    const okSales = (a) => (Array.isArray(a) ? a : []).filter(s => isObj(s) && okDate(s.date) && okCents(s.cents))
+      .map(s => ({ id: str(s.id) || newId(), tx: str(s.tx), account: str(s.account), title: str(s.title), cents: s.cents, date: s.date }));
+    const sales = okSales(d.sales), old = d.v !== 2, byTx = (s) => /^\d+$/.test(s.tx);
     return {
-      v: 1,
+      v: 2,
       expenses: d.expenses.filter(e => isObj(e) && okDate(e.date) && okCents(e.cents) && (e.type === 'lote' || e.type === 'material'))
         .map(e => ({ id: str(e.id) || newId(), type: e.type, kind: str(e.kind), note: str(e.note), cents: e.cents, date: e.date })),
-      sales: d.sales.filter(s => isObj(s) && okDate(s.date) && okCents(s.cents))
-        .map(s => ({ id: str(s.id) || newId(), tx: str(s.tx), account: str(s.account), title: str(s.title), cents: s.cents, date: s.date })),
+      // Antes se contaban las completadas; ahora, las pagadas. Las antiguas se apartan para no sumar dos veces la misma venta.
+      sales: old ? sales.filter(s => !byTx(s)) : sales,
+      completed: old ? sales.filter(byTx) : okSales(d.completed),
       ignored: Array.isArray(d.ignored) ? d.ignored.filter(x => typeof x === 'string') : [],
-      sync: isObj(d.sync) ? d.sync : {},
+      sync: !old && isObj(d.sync) ? d.sync : {},
     };
   }
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -48,6 +52,9 @@
   const showDay = (s) => s.split('-').reverse().join('/');
   const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   const showMonth = (m) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+  const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const toDate = (s) => new Date(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8));
+  const monday = (s) => { const d = toDate(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return dayStr(d); };
   const sum = (arr) => arr.reduce((t, x) => t + x.cents, 0);
   const newest = (a, b) => b.date.localeCompare(a.date);
 
@@ -113,7 +120,9 @@
     const last = data.sync[email];
     // Dos días de margen: las repetidas se descartan por su número de transacción.
     if (last) return dayStr(new Date(last - 2 * 864e5));
-    const d = new Date(); return dayStr(new Date(d.getFullYear(), d.getMonth(), 1));
+    // La primera vez, desde el mes pasado (o desde donde ya llegaban las ventas antiguas).
+    const d = new Date();
+    return [dayStr(new Date(d.getFullYear(), d.getMonth() - 1, 1)), ...data.completed.map(s => s.date)].sort()[0];
   };
   // Cuenta conectada y desde cuándo leer (sigue donde se quedó esa cuenta).
   function syncAccount() {
@@ -180,9 +189,30 @@
 
     const sales = [...data.sales].sort(newest);
     $('sale-total').textContent = eur(sum(sales)); $('sale-count').textContent = `${sales.length}`;
-    fill('sale-list', sales.slice(0, 100).map(s => row(s.title || 'Venta', showDay(s.date) + (s.account ? ' · ' + s.account : ''), s.cents, '+', () => {
-      data.sales = data.sales.filter(x => x !== s); if (s.tx) data.ignored.push(s.tx);
-    })), 'Todavía no hay ventas.');
+    const now = new Date(), today = dayStr(now), yesterday = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    const tile = (id, arr) => { $(id).textContent = eur(sum(arr)); $(id + '-n').textContent = `${arr.length} venta${arr.length === 1 ? '' : 's'}`; };
+    tile('now-day', sales.filter(s => s.date === today));
+    tile('now-week', sales.filter(s => monday(s.date) === monday(today)));
+    tile('now-month', sales.filter(s => s.date.slice(0, 7) === today.slice(0, 7)));
+    // Ventas agrupadas por día, con lo facturado cada día.
+    const rows = []; let day = '';
+    for (const s of sales.slice(0, 100)) {
+      if (s.date !== day) {
+        day = s.date;
+        const all = sales.filter(x => x.date === day), h = document.createElement('div'); h.className = 'dayhead';
+        h.innerHTML = `<span>${day === today ? 'Hoy' : day === yesterday ? 'Ayer' : WEEKDAYS[toDate(day).getDay()]} ${showDay(day)} <span class="muted small">${all.length}</span></span><b>${eur(sum(all))}</b>`;
+        rows.push(h);
+      }
+      rows.push(row(s.title || 'Venta', s.account, s.cents, '+', () => {
+        data.sales = data.sales.filter(x => x !== s); if (s.tx) data.ignored.push(s.tx);
+      }));
+    }
+    fill('sale-list', rows, 'Todavía no hay ventas.');
+    const weeks = new Map();
+    for (const s of sales) { const w = monday(s.date), a = weeks.get(w) || { n: 0, c: 0 }; a.n++; a.c += s.cents; weeks.set(w, a); }
+    $('by-week').innerHTML = [...weeks].slice(0, 12).map(([w, t]) => { const e = toDate(w); e.setDate(e.getDate() + 6);
+      return `<div class="line"><span>${showDay(w).slice(0, 5)} – ${showDay(dayStr(e)).slice(0, 5)}<span class="d">${t.n} venta${t.n === 1 ? '' : 's'}</span></span><b>${eur(t.c)}</b></div>`;
+    }).join('') || '<p class="muted small">Todavía no hay ventas.</p>';
     show('sale-more', sales.length > 100);
 
     const months = [...new Set([...data.expenses, ...data.sales].map(x => x.date.slice(0, 7)))].sort().reverse();

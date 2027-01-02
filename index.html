@@ -131,9 +131,14 @@
 
 <!-- Ventas -->
 <div id="view-ventas" class="view" hidden>
+  <section class="card tiles">
+    <div><span>Hoy</span><b id="now-day"></b><small id="now-day-n"></small></div>
+    <div><span>Esta semana</span><b id="now-week"></b><small id="now-week-n"></small></div>
+    <div><span>Este mes</span><b id="now-month"></b><small id="now-month-n"></small></div>
+  </section>
   <section class="card">
     <h2>Leer ventas de Gmail</h2>
-    <p class="muted small">Suma las ventas <b>completadas</b>, cuando Vinted te pasa el dinero al saldo. No repite ninguna. Se leen solas al iniciar sesión.</p>
+    <p class="muted small">Suma cada venta <b>el día que el cliente paga</b>. No repite ninguna. Se leen solas al iniciar sesión. Si luego una se cancela o te la devuelven, bórrala con la ✕.</p>
     <div id="sales-who" class="who" hidden><span id="sales-email"></span><button type="button" id="btn-switch" class="link">Cambiar de cuenta</button></div>
     <label class="field"><span>Desde</span><input type="date" id="sales-since"></label>
     <button type="button" id="btn-read-sales" class="primary">Leer ventas</button>
@@ -154,6 +159,7 @@
     <div id="sale-list" class="list"></div>
     <p id="sale-more" class="muted small" hidden>Se ven las 100 últimas. El total las suma todas.</p>
   </section>
+  <section class="card"><h2>Semana a semana</h2><div id="by-week"></div></section>
 </div>
 
 <!-- Resumen -->

@@ -155,31 +155,24 @@
     return msgs.filter(c => c.date >= since);
   }
 
-  // Lee un correo "La transacción se ha completado". null si no es una venta cobrada.
+  // Lee un correo "Has vendido un artículo en Vinted" (llega cuando el cliente paga). null si no se entiende.
   function parseSale(t) {
-    const tx = (t.match(/N\.º de transacción:\s*#(\d+)/) || [])[1];
-    // Hasta el 24/12/2026 iba sin dos puntos. Con reembolso parcial dice "Transferido" y es lo que queda.
-    const amount = (t.match(/(?:Transferencia|Transferido) a tu saldo Vinted\s*:?\s*(\d[\d.]*,\d{2})\s*€/) || [])[1];
-    if (!tx || !amount) return null;
-    const f = t.match(/Fecha:\s*(\d{1,2})\/(\d{1,2})\/(\d{4}),\s*(\d{1,2}):(\d{2})/);
-    return {
-      tx, cents: parseInt(amount.replace(/[.,]/g, ''), 10),
-      account: ((t.match(/([\w.\-]+), (?:se ha completado la transacción|tu venta ha sido completada)/) || [])[1] || '').toLowerCase(),
-      title: (t.match(/El pedido de\s*[“"]([\s\S]+?)[”"]\s*ha finalizado/) || [])[1]?.trim() || (/Importe del reembolso/.test(t) ? 'Venta con reembolso parcial' : ''),
-      date: f ? new Date(+f[3], f[2] - 1, +f[1], +f[4], +f[5]).getTime() : null,
-    };
+    const r = t.replace(/[\s\u00a0]+/g, ' ').match(/Hola, ?([^\s:<]+) ?: (\S+) ha comprado(?: lo siguiente)? (.+?) (\d[\d.]*,\d{2}) ?€/);
+    if (!r) return null;
+    return { account: r[1].toLowerCase(), buyer: r[2], title: r[3].replace(/^\d+ (?=Lote de \d+ artículos)/, ''), cents: parseInt(r[4].replace(/[.,]/g, ''), 10) };
   }
 
-  // Ventas cobradas desde `since`: { sales:[{tx, cents, account, title, date}], bad:[{date}] }
+  // Ventas pagadas desde `since`: { sales:[{tx, cents, account, buyer, title, date}], bad:[{date}] }
   async function findSales(since, onProgress) {
-    const ids = await listIds(`{subject:"La transacción se ha completado" subject:"Se ha completado tu venta"} ${afterQ(since)}`);
+    const ids = await listIds(`subject:"Has vendido un artículo en Vinted" ${afterQ(since)}`);
     const sales = [], bad = [];
     await pool(ids, 4, async (id) => {
       const m = await api('/messages/' + id, { format: 'full' });
       const date = Number(m.internalDate);
-      if (date < since) return;
-      const s = parseSale(bodyText(m));
-      if (s && s.cents > 0) sales.push({ ...s, date: s.date || date }); else bad.push({ date });
+      if (date < since || !/Has vendido un artículo/i.test(header(m, 'subject').normalize('NFC'))) return;
+      const s = parseSale(bodyLines(m).join(' '));
+      // Este correo no trae número de transacción: se identifica por el propio correo.
+      if (s && s.cents > 0) sales.push({ ...s, tx: 'm:' + id, date }); else bad.push({ date });
     }, onProgress);
     return { sales, bad };
   }
