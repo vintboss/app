@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vintboss</title>
-<meta name="version" content="ba12d21cfabf">
+<meta name="version" content="18838bef07c8">
 <meta name="description" content="Etiquetas, recogidas, gastos y ventas de tus cuentas de Vinted en un solo sitio.">
 <meta name="theme-color" content="#0f766e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,13 +20,13 @@
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=ba12d21cfabf">
+<link rel="stylesheet" href="style.css?v=18838bef07c8">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
-<script src="config.js?v=ba12d21cfabf"></script>
-<script src="crop.js?v=ba12d21cfabf"></script>
-<script src="gmail.js?v=ba12d21cfabf"></script>
+<script src="config.js?v=18838bef07c8"></script>
+<script src="crop.js?v=18838bef07c8"></script>
+<script src="gmail.js?v=18838bef07c8"></script>
 </head>
 <body>
 <header class="top">
@@ -207,8 +207,43 @@
   </section>
 </div>
 
+<div id="view-fotos" class="view" hidden>
+  <section class="card">
+    <h2>1. Quita el fondo</h2>
+    <p class="muted small">Lo hace tu iPhone con un atajo. Elige fotos de la prenda entera: las de etiquetas o detalles déjalas como están.</p>
+    <a class="secondary as-btn" href="shortcuts://run-shortcut?name=Vintboss">Abrir el atajo</a>
+    <details class="small"><summary>¿Es la primera vez?</summary><p class="muted small">Instala el atajo una sola vez y vuelve aquí. Al usarlo, el iPhone te pedirá permiso para tus fotos.</p><a class="secondary as-btn" href="Vintboss.shortcut" download="Vintboss.shortcut">Instalar el atajo</a></details>
+  </section>
+  <section class="card">
+    <h2>2. Elige el fondo nuevo</h2>
+    <div id="ph-bgs" class="ph-bgs"></div>
+    <button type="button" id="ph-add" class="primary">Añadir fotos</button>
+    <input type="file" id="ph-files" accept="image/*" multiple hidden>
+    <input type="file" id="ph-own-file" accept="image/*" hidden>
+    <p class="muted small ph-foot">Elige las recortadas y también sus originales: así la app borra sola la alfombra que quede. Tus fotos no salen del móvil.</p>
+  </section>
+  <section id="ph-result" class="card" hidden>
+    <div class="ph-head"><h2>3. Revisa y guarda</h2><span id="ph-count" class="muted small" role="status"></span></div>
+    <p id="ph-plain" class="small ph-warn" hidden></p>
+    <div id="ph-list" class="ph-list"></div>
+    <button type="button" id="ph-save" class="primary"></button>
+    <button type="button" id="ph-clear" class="secondary">Vaciar la lista</button>
+  </section>
+</div>
+
   <p id="error" class="error" role="alert" hidden></p>
 </main>
+
+<dialog id="ph-dialog" class="ph-dialog" aria-labelledby="ph-title">
+  <h2 id="ph-title">Retocar</h2>
+  <div id="ph-stage" class="ph-stage"><canvas id="ph-canvas"></canvas></div>
+  <p id="ph-hint" class="muted small" role="status"></p>
+  <div class="seg"><button type="button" id="ph-zone" aria-pressed="true">Zona</button><button type="button" id="ph-erase" aria-pressed="false">Borrar</button><button type="button" id="ph-restore" aria-pressed="false">Recuperar</button></div>
+  <label class="ph-range small"><span id="ph-size-name">Alcance</span> <input type="range" id="ph-size" min="4" max="40" value="14" hidden><input type="range" id="ph-reach" min="6" max="40" value="20"></label>
+  <button type="button" id="ph-orig" class="secondary" hidden>¿Falta un trozo? Usar la foto original</button>
+  <input type="file" id="ph-orig-file" accept="image/*" hidden>
+  <div class="ph-actions"><button type="button" id="ph-undo" class="secondary">Deshacer</button><button type="button" id="ph-cancel" class="secondary">Cancelar</button><button type="button" id="ph-done" class="primary">Hecho</button></div>
+</dialog>
 
 <dialog id="acc-dialog" aria-labelledby="acc-title">
   <h2 id="acc-title">Tus cuentas</h2>
@@ -225,12 +260,14 @@
   <button type="button" data-tab="gastos">Gastos</button>
   <button type="button" data-tab="ventas">Ventas</button>
   <button type="button" data-tab="resumen">Resumen</button>
+  <button type="button" data-tab="fotos">Fotos</button>
 </nav>
 
-<script src="app.js?v=ba12d21cfabf"></script>
-<script src="acceso.js?v=ba12d21cfabf"></script>
-<script src="cuentas.js?v=ba12d21cfabf"></script>
-<script src="recogidas.js?v=ba12d21cfabf"></script>
-<script src="actualizar.js?v=ba12d21cfabf"></script>
+<script src="app.js?v=18838bef07c8"></script>
+<script src="acceso.js?v=18838bef07c8"></script>
+<script src="cuentas.js?v=18838bef07c8"></script>
+<script src="recogidas.js?v=18838bef07c8"></script>
+<script src="fotos.js?v=18838bef07c8"></script>
+<script src="actualizar.js?v=18838bef07c8"></script>
 </body>
 </html>

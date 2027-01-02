@@ -6,7 +6,7 @@
   if (!mine || mine === 'dev') return;
   let used = false, checking = false, last = 0;
   ['pointerdown', 'keydown'].forEach(t => addEventListener(t, () => { used = true; }, { capture: true, once: true }));
-  const inUse = () => used || !!state.email || working() || document.visibilityState !== 'visible';
+  const inUse = () => used || !!state.email || working() || Fotos.pending || document.visibilityState !== 'visible';
 
   // Cambia la copia guardada de cada archivo. false si aún no está todo publicado: se probará la próxima vez.
   async function refresh(v) {
@@ -38,7 +38,7 @@
     } catch { /* sin conexión: se sigue con la que hay */ }
     finally { checking = false; }
   }
-  $('btn-update').onclick = () => { if (working()) { $('btn-update').textContent = 'Espera a que termine de leer'; return; } location.reload(); };
+  $('btn-update').onclick = () => { if (working()) { $('btn-update').textContent = 'Espera a que termine de leer'; return; } if (Fotos.pending && !confirm('Tienes fotos en la lista. Si actualizas ahora, tendrás que añadirlas otra vez. ¿Actualizar?')) return; location.reload(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(false); });
   check(true);
 })();

@@ -35,6 +35,7 @@ en icloud.com → Mail → Ajustes → **Reglas** crea una regla:
 - `cuentas.js` – gastos, ventas y resumen.
 - `recogidas.js` – paquetes por recoger.
 - `actualizar.js` – al abrir, mira `version.json` y se actualiza sola si hay versión nueva. Sube siempre `index.html` y `version.json` con cada cambio.
+- `fotos.js`, `fondo-*.jpg`, `Vintboss.shortcut` – fondos nuevos para prendas recortadas con el atajo. Fondos de Poly Haven (CC0).
 - `crop.js` – recorte de etiquetas (pdf.js + pdf-lib).
 - `config.js` – **ID de cliente de Google** (rellenar al configurar).
 - `dev/test.html` – página de prueba del recorte (solo en local).
